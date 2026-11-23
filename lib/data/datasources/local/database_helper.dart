@@ -1,0 +1,362 @@
+import 'dart:convert';
+import 'package:path/path.dart';
+import 'package:sqflite_sqlcipher/sqflite.dart';
+import 'package:uuid/uuid.dart';
+import '../../../core/errors/app_exceptions.dart';
+import '../../../core/utils/validators.dart';
+import '../../models/location_model.dart';
+import '../../models/product_model.dart';
+import '../../models/stock_movement_model.dart';
+
+class DatabaseHelper {
+  static const _dbName = 'smartstore_lite.db';
+  static const _dbVersion = 1;
+  final String _password;
+  final Uuid _uuid = const Uuid();
+  Database? _db;
+
+  DatabaseHelper(this._password);
+
+  Future<Database> get database async {
+    if (_db != null && _db!.isOpen) {
+      return _db!;
+    }
+    _db = await _initDatabase();
+    return _db!;
+  }
+
+  Future<Database> _initDatabase() async {
+    final dbPath = await getDatabasesPath();
+    final path = join(dbPath, _dbName);
+
+    return openDatabase(
+      path,
+      password: _password,
+      version: _dbVersion,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
+      onCreate: _onCreate,
+    );
+  }
+
+  Future<void> lockDatabase() async {
+    if (_db != null && _db!.isOpen) {
+      await _db!.close();
+      _db = null;
+    }
+  }
+
+  Future<void> unlockDatabase() async {
+    await database;
+  }
+
+  Future<void> _onCreate(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE users (
+        uid TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        role TEXT NOT NULL,
+        default_location_id TEXT
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE locations (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL,
+        address TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE products (
+        barcode TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        brand TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT 'Uncategorized',
+        image_url TEXT NOT NULL DEFAULT '',
+        price REAL NOT NULL,
+        low_stock_threshold INTEGER NOT NULL DEFAULT 5,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE stock_movements (
+        id TEXT PRIMARY KEY,
+        product_barcode TEXT NOT NULL,
+        type TEXT NOT NULL,
+        from_location_id TEXT,
+        to_location_id TEXT,
+        quantity INTEGER NOT NULL,
+        user_id TEXT NOT NULL,
+        timestamp INTEGER NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'pending',
+        transfer_group_id TEXT,
+        needs_review INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (product_barcode) REFERENCES products (barcode) ON DELETE CASCADE,
+        FOREIGN KEY (from_location_id) REFERENCES locations (id),
+        FOREIGN KEY (to_location_id) REFERENCES locations (id)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE pending_changes (
+        id TEXT PRIMARY KEY,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        operation TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        retry_count INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE api_cache (
+        barcode TEXT PRIMARY KEY,
+        response_json TEXT NOT NULL,
+        cached_at INTEGER NOT NULL
+      )
+    ''');
+
+    await db.execute(
+      'CREATE INDEX idx_movements_product ON stock_movements (product_barcode)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_movements_sync ON stock_movements (sync_status)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_movements_timestamp ON stock_movements (timestamp DESC)',
+    );
+
+    await db.insert('locations', const StoreLocation(
+      id: 'loc_store_main',
+      name: 'Main Retail Store',
+      type: 'store',
+    ).toMap());
+
+    await db.insert('locations', const StoreLocation(
+      id: 'loc_warehouse_1',
+      name: 'Central Warehouse',
+      type: 'warehouse',
+    ).toMap());
+  }
+
+  Future<List<StoreLocation>> getAllLocations() async {
+    final db = await database;
+    final rows = await db.query('locations', orderBy: 'name ASC');
+    return rows.map((r) => StoreLocation.fromMap(r)).toList();
+  }
+
+  Future<void> insertLocation(StoreLocation location) async {
+    final db = await database;
+    await db.insert(
+      'locations',
+      location.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteLocation(String locationId) async {
+    final db = await database;
+    await db.delete(
+      'locations',
+      where: 'id = ?',
+      whereArgs: [locationId],
+    );
+  }
+
+  Future<int> getStockForProductAtLocation(
+    String barcode,
+    String locationId, {
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await database;
+    final rows = await db.rawQuery('''
+      SELECT COALESCE(SUM(
+        CASE
+          WHEN type = 'stockIn' AND to_location_id = ? THEN quantity
+          WHEN type = 'stockOut' AND from_location_id = ? THEN -quantity
+          WHEN type = 'adjustment' AND to_location_id = ? THEN quantity
+          WHEN type = 'transfer' AND to_location_id = ? THEN quantity
+          WHEN type = 'transfer' AND from_location_id = ? THEN -quantity
+          ELSE 0
+        END
+      ), 0) AS current_stock
+      FROM stock_movements
+      WHERE product_barcode = ?
+    ''', [
+      locationId,
+      locationId,
+      locationId,
+      locationId,
+      locationId,
+      barcode,
+    ]);
+
+    return (rows.first['current_stock'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> upsertProductOffline(Product product) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.insert(
+        'products',
+        product.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+      await txn.insert('pending_changes', {
+        'id': _uuid.v4(),
+        'entity_type': 'product',
+        'entity_id': product.barcode,
+        'operation': 'upsert',
+        'payload_json': jsonEncode(product.toMap()),
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+        'retry_count': 0,
+      });
+    });
+  }
+
+  Future<void> recordMovement(StockMovement movement) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      if (movement.type == MovementType.stockOut &&
+          movement.fromLocationId != null) {
+        final available = await getStockForProductAtLocation(
+          movement.productBarcode,
+          movement.fromLocationId!,
+          executor: txn,
+        );
+        final error = Validators.validateStockOut(movement.quantity, available);
+        if (error != null) {
+          throw InsufficientStockException(error);
+        }
+      }
+
+      await txn.insert(
+        'stock_movements',
+        movement.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+
+      await txn.insert('pending_changes', {
+        'id': _uuid.v4(),
+        'entity_type': 'stock_movement',
+        'entity_id': movement.id,
+        'operation': 'create',
+        'payload_json': jsonEncode(movement.toMap()),
+        'created_at': movement.timestamp,
+        'retry_count': 0,
+      });
+    });
+  }
+
+  Future<void> recordTransfer({
+    required String productBarcode,
+    required String fromLocationId,
+    required String toLocationId,
+    required int quantity,
+    required String userId,
+  }) async {
+    final locationError = Validators.validateTransferLocations(
+      fromLocationId,
+      toLocationId,
+    );
+    if (locationError != null) {
+      throw ValidationException(locationError);
+    }
+
+    final db = await database;
+    await db.transaction((txn) async {
+      final available = await getStockForProductAtLocation(
+        productBarcode,
+        fromLocationId,
+        executor: txn,
+      );
+      final stockError = Validators.validateStockOut(quantity, available);
+      if (stockError != null) {
+        throw InsufficientStockException(stockError);
+      }
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final groupId = _uuid.v4();
+
+      final outLeg = StockMovement(
+        id: _uuid.v4(),
+        productBarcode: productBarcode,
+        type: MovementType.transfer,
+        fromLocationId: fromLocationId,
+        toLocationId: null,
+        quantity: quantity,
+        userId: userId,
+        timestamp: now,
+        transferGroupId: groupId,
+      );
+
+      final inLeg = StockMovement(
+        id: _uuid.v4(),
+        productBarcode: productBarcode,
+        type: MovementType.transfer,
+        fromLocationId: null,
+        toLocationId: toLocationId,
+        quantity: quantity,
+        userId: userId,
+        timestamp: now,
+        transferGroupId: groupId,
+      );
+
+      await txn.insert('stock_movements', outLeg.toMap());
+      await txn.insert('stock_movements', inLeg.toMap());
+
+      await txn.insert('pending_changes', {
+        'id': _uuid.v4(),
+        'entity_type': 'stock_movement',
+        'entity_id': outLeg.id,
+        'operation': 'create',
+        'payload_json': jsonEncode(outLeg.toMap()),
+        'created_at': now,
+        'retry_count': 0,
+      });
+
+      await txn.insert('pending_changes', {
+        'id': _uuid.v4(),
+        'entity_type': 'stock_movement',
+        'entity_id': inLeg.id,
+        'operation': 'create',
+        'payload_json': jsonEncode(inLeg.toMap()),
+        'created_at': now,
+        'retry_count': 0,
+      });
+    });
+  }
+
+  Future<void> cacheApiResponse(String barcode, String responseJson) async {
+    final db = await database;
+    await db.insert(
+      'api_cache',
+      {
+        'barcode': barcode,
+        'response_json': responseJson,
+        'cached_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<String?> getCachedApiResponse(String barcode) async {
+    final db = await database;
+    final rows = await db.query(
+      'api_cache',
+      where: 'barcode = ?',
+      whereArgs: [barcode],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['response_json'] as String;
+  }
+}

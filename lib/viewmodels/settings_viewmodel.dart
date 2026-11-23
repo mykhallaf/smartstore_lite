@@ -1,0 +1,87 @@
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+import '../data/datasources/local/database_helper.dart';
+import '../data/models/location_model.dart';
+
+class SettingsViewModel extends ChangeNotifier {
+  static const _thresholdKey = 'default_low_stock_threshold';
+  static const _languageKey = 'app_language_code';
+  static const _notificationsEnabledKey = 'notifications_enabled';
+
+  final DatabaseHelper _dbHelper;
+  final Uuid _uuid = const Uuid();
+
+  List<StoreLocation> _locations = [];
+  int _defaultLowStockThreshold = 5;
+  String _languageCode = 'en';
+  bool _notificationsEnabled = true;
+  bool _isLoading = false;
+
+  SettingsViewModel(this._dbHelper);
+
+  List<StoreLocation> get locations => _locations;
+  int get defaultLowStockThreshold => _defaultLowStockThreshold;
+  String get languageCode => _languageCode;
+  bool get notificationsEnabled => _notificationsEnabled;
+  bool get isLoading => _isLoading;
+
+  Future<void> loadSettings() async {
+    _isLoading = true;
+    notifyListeners();
+
+    final prefs = await SharedPreferences.getInstance();
+    _defaultLowStockThreshold = prefs.getInt(_thresholdKey) ?? 5;
+    _languageCode = prefs.getString(_languageKey) ?? 'en';
+    _notificationsEnabled = prefs.getBool(_notificationsEnabledKey) ?? true;
+
+    _locations = await _dbHelper.getAllLocations();
+
+    _isLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> setDefaultLowStockThreshold(int value) async {
+    if (value < 1) return;
+    _defaultLowStockThreshold = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_thresholdKey, value);
+  }
+
+  Future<void> setLanguageCode(String code) async {
+    _languageCode = code;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_languageKey, code);
+  }
+
+  Future<void> setNotificationsEnabled(bool enabled) async {
+    _notificationsEnabled = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_notificationsEnabledKey, enabled);
+  }
+
+  Future<void> addLocation({
+    required String name,
+    required String type,
+    String address = '',
+  }) async {
+    final location = StoreLocation(
+      id: 'loc_${_uuid.v4().substring(0, 8)}',
+      name: name.trim(),
+      type: type,
+      address: address.trim(),
+    );
+    await _dbHelper.insertLocation(location);
+    _locations = await _dbHelper.getAllLocations();
+    notifyListeners();
+  }
+
+  Future<void> removeLocation(String id) async {
+    await _dbHelper.deleteLocation(id);
+    _locations = await _dbHelper.getAllLocations();
+    notifyListeners();
+  }
+}

@@ -1,0 +1,385 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../core/theme/theme_provider.dart';
+import '../../core/utils/validators.dart';
+import '../../services/notification_service.dart';
+import '../../services/voice_service.dart';
+import '../../viewmodels/settings_viewmodel.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  final _thresholdController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final vm = context.read<SettingsViewModel>();
+      await vm.loadSettings();
+      if (mounted) {
+        _thresholdController.text = vm.defaultLowStockThreshold.toString();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _thresholdController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _showAddLocationDialog() async {
+    final formKey = GlobalKey<FormState>();
+    final nameController = TextEditingController();
+    final addressController = TextEditingController();
+    String selectedType = 'store';
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Add Store or Warehouse'),
+              content: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Location Name',
+                        hintText: 'e.g. Nasr City Branch',
+                      ),
+                      validator: (v) =>
+                          Validators.validateRequiredText(v, 'Location name'),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedType,
+                      decoration: const InputDecoration(
+                        labelText: 'Location Type',
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'store', child: Text('Store')),
+                        DropdownMenuItem(
+                          value: 'warehouse',
+                          child: Text('Warehouse'),
+                        ),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) {
+                          setDialogState(() => selectedType = val);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: addressController,
+                      decoration: const InputDecoration(
+                        labelText: 'Address (Optional)',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: () async {
+                    if (!formKey.currentState!.validate()) return;
+                    await this.context.read<SettingsViewModel>().addLocation(
+                          name: nameController.text,
+                          type: selectedType,
+                          address: addressController.text,
+                        );
+                    if (dialogContext.mounted) {
+                      Navigator.of(dialogContext).pop();
+                    }
+                  },
+                  child: const Text('Save'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final themeProvider = context.watch<ThemeProvider>();
+    final settingsVm = context.watch<SettingsViewModel>();
+    final voiceService = context.watch<VoiceService>();
+    final notificationService = context.read<NotificationService>();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Settings & Accessibility'),
+      ),
+      body: settingsVm.isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  'Appearance & Language',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Theme Mode'),
+                        const SizedBox(height: 8),
+                        SegmentedButton<ThemeMode>(
+                          segments: const [
+                            ButtonSegment(
+                              value: ThemeMode.system,
+                              label: Text('System'),
+                              icon: Icon(Icons.brightness_auto),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.light,
+                              label: Text('Light'),
+                              icon: Icon(Icons.light_mode),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.dark,
+                              label: Text('Dark'),
+                              icon: Icon(Icons.dark_mode),
+                            ),
+                          ],
+                          selected: {themeProvider.themeMode},
+                          onSelectionChanged: (selection) {
+                            themeProvider.setThemeMode(selection.first);
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        DropdownButtonFormField<String>(
+                          initialValue: settingsVm.languageCode,
+                          decoration: const InputDecoration(
+                            labelText: 'App Language',
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'en',
+                              child: Text('English'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'ar',
+                              child: Text('Arabic (العربية)'),
+                            ),
+                          ],
+                          onChanged: (code) {
+                            if (code != null) {
+                              settingsVm.setLanguageCode(code);
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Inventory Thresholds & Notifications',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      children: [
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Enable Stock & Sync Alerts'),
+                          subtitle: const Text(
+                            'Notify when items drop below minimum stock',
+                          ),
+                          value: settingsVm.notificationsEnabled,
+                          onChanged: settingsVm.setNotificationsEnabled,
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _thresholdController,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Default Low-Stock Threshold',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              width: 100,
+                              child: FilledButton(
+                                onPressed: () {
+                                  final parsed = int.tryParse(
+                                    _thresholdController.text.trim(),
+                                  );
+                                  if (parsed != null && parsed > 0) {
+                                    settingsVm
+                                        .setDefaultLowStockThreshold(parsed);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Threshold updated'),
+                                      ),
+                                    );
+                                  }
+                                },
+                                child: const Text('Save'),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            notificationService.showLowStockAlert(
+                              barcode: '6223001361029',
+                              productName: 'Juhayna Full Cream Milk 1L',
+                              currentStock: 2,
+                              threshold: settingsVm.defaultLowStockThreshold,
+                            );
+                          },
+                          icon: const Icon(Icons.notifications_active_outlined),
+                          label: const Text('Send Test Low-Stock Notification'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Voice Assistant (TTS & STT)',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('Status: ${voiceService.statusMessage}'),
+                        if (voiceService.lastTranscript.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text('Transcript: "${voiceService.lastTranscript}"'),
+                        ],
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                onPressed: () {
+                                  voiceService.speak(
+                                    'SmartStore Lite voice assistant is active. All inventory locations are synced.',
+                                  );
+                                },
+                                icon: const Icon(Icons.volume_up),
+                                label: const Text('Test TTS'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  if (voiceService.isListening) {
+                                    voiceService.stopListening();
+                                  } else {
+                                    voiceService.startListening(
+                                      onCommandParsed: (cmd) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Voice Command -> Action: ${cmd.action}, Query: "${cmd.query}"',
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    );
+                                  }
+                                },
+                                icon: Icon(
+                                  voiceService.isListening
+                                      ? Icons.mic_off
+                                      : Icons.mic,
+                                ),
+                                label: Text(
+                                  voiceService.isListening
+                                      ? 'Stop Mic'
+                                      : 'Test STT',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Store & Warehouse Locations',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    TextButton.icon(
+                      onPressed: _showAddLocationDialog,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ...settingsVm.locations.map(
+                  (loc) => Card(
+                    child: ListTile(
+                      leading: Icon(
+                        loc.type == 'warehouse'
+                            ? Icons.warehouse_outlined
+                            : Icons.storefront_outlined,
+                      ),
+                      title: Text(loc.name),
+                      subtitle: Text(
+                        loc.address.isEmpty
+                            ? loc.type.toUpperCase()
+                            : '${loc.type.toUpperCase()} • ${loc.address}',
+                      ),
+                      trailing: loc.id == 'loc_store_main' ||
+                              loc.id == 'loc_warehouse_1'
+                          ? const Chip(label: Text('Default'))
+                          : IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () =>
+                                  settingsVm.removeLocation(loc.id),
+                            ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
