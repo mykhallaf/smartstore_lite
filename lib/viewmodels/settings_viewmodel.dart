@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../data/datasources/local/database_helper.dart';
 import '../data/models/location_model.dart';
+import 'auth_viewmodel.dart';
 
 class SettingsViewModel extends ChangeNotifier {
   static const _thresholdKey = 'default_low_stock_threshold';
@@ -10,6 +11,7 @@ class SettingsViewModel extends ChangeNotifier {
   static const _notificationsEnabledKey = 'notifications_enabled';
 
   final DatabaseHelper _dbHelper;
+  final AuthViewModel _auth;
   final Uuid _uuid = const Uuid();
 
   List<StoreLocation> _locations = [];
@@ -18,7 +20,10 @@ class SettingsViewModel extends ChangeNotifier {
   bool _notificationsEnabled = true;
   bool _isLoading = false;
 
-  SettingsViewModel(this._dbHelper);
+  SettingsViewModel(this._dbHelper, this._auth);
+
+  /// Managers can edit locations and stock thresholds; Staff are read-only.
+  bool get canManageInventory => _auth.isManager;
 
   List<StoreLocation> get locations => _locations;
   int get defaultLowStockThreshold => _defaultLowStockThreshold;
@@ -42,6 +47,7 @@ class SettingsViewModel extends ChangeNotifier {
   }
 
   Future<void> setDefaultLowStockThreshold(int value) async {
+    _auth.requireManager();
     if (value < 1) return;
     _defaultLowStockThreshold = value;
     notifyListeners();
@@ -68,6 +74,7 @@ class SettingsViewModel extends ChangeNotifier {
     required String type,
     String address = '',
   }) async {
+    _auth.requireManager();
     final location = StoreLocation(
       id: 'loc_${_uuid.v4().substring(0, 8)}',
       name: name.trim(),
@@ -80,6 +87,7 @@ class SettingsViewModel extends ChangeNotifier {
   }
 
   Future<void> removeLocation(String id) async {
+    _auth.requireManager();
     await _dbHelper.deleteLocation(id);
     _locations = await _dbHelper.getAllLocations();
     notifyListeners();

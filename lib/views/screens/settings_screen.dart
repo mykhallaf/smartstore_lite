@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/errors/app_exceptions.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/utils/validators.dart';
 import '../../services/notification_service.dart';
 import '../../services/voice_service.dart';
+import '../../viewmodels/auth_viewmodel.dart';
 import '../../viewmodels/settings_viewmodel.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -32,6 +34,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _thresholdController.dispose();
     super.dispose();
+  }
+
+  /// Runs a ViewModel action and shows a SnackBar on failure (e.g. a Staff
+  /// user hitting a manager-only check, or a location still in use).
+  Future<bool> _guard(Future<void> Function() action) async {
+    try {
+      await action();
+      return true;
+    } catch (e) {
+      if (mounted) {
+        final message = e is AppException
+            ? e.message
+            : 'Action failed. The location may still be used by stock records.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      }
+      return false;
+    }
   }
 
   Future<void> _showAddLocationDialog() async {
@@ -98,12 +119,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ElevatedButton(
                   onPressed: () async {
                     if (!formKey.currentState!.validate()) return;
-                    await this.context.read<SettingsViewModel>().addLocation(
-                          name: nameController.text,
-                          type: selectedType,
-                          address: addressController.text,
-                        );
-                    if (dialogContext.mounted) {
+                    final saved = await _guard(
+                      () => this.context.read<SettingsViewModel>().addLocation(
+                            name: nameController.text,
+                            type: selectedType,
+                            address: addressController.text,
+                          ),
+                    );
+                    if (saved && dialogContext.mounted) {
                       Navigator.of(dialogContext).pop();
                     }
                   },
@@ -123,6 +146,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final settingsVm = context.watch<SettingsViewModel>();
     final voiceService = context.watch<VoiceService>();
     final notificationService = context.read<NotificationService>();
+    final canManage = context.watch<AuthViewModel>().isManager;
 
     return Scaffold(
       appBar: AppBar(
@@ -221,9 +245,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             Expanded(
                               child: TextFormField(
                                 controller: _thresholdController,
+                                enabled: canManage,
                                 keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
+                                decoration: InputDecoration(
                                   labelText: 'Default Low-Stock Threshold',
+                                  helperText:
+                                      canManage ? null : 'Managers only',
                                 ),
                               ),
                             ),
@@ -231,18 +258,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             SizedBox(
                               width: 100,
                               child: FilledButton(
-                                onPressed: () {
+                                onPressed: !canManage
+                                    ? null
+                                    : () async {
                                   final parsed = int.tryParse(
                                     _thresholdController.text.trim(),
                                   );
                                   if (parsed != null && parsed > 0) {
-                                    settingsVm
-                                        .setDefaultLowStockThreshold(parsed);
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Threshold updated'),
-                                      ),
+                                    final ok = await _guard(
+                                      () => settingsVm
+                                          .setDefaultLowStockThreshold(parsed),
                                     );
+                                    if (ok && context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Threshold updated'),
+                                        ),
+                                      );
+                                    }
                                   }
                                 },
                                 child: const Text('Save'),
@@ -345,11 +379,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       'Store & Warehouse Locations',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    TextButton.icon(
-                      onPressed: _showAddLocationDialog,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add'),
-                    ),
+                    if (canManage)
+                      TextButton.icon(
+                        onPressed: _showAddLocationDialog,
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add'),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -370,11 +405,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       trailing: loc.id == 'loc_store_main' ||
                               loc.id == 'loc_warehouse_1'
                           ? const Chip(label: Text('Default'))
-                          : IconButton(
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: () =>
-                                  settingsVm.removeLocation(loc.id),
-                            ),
+                          : !canManage
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Delete location',
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: () => _guard(
+                                    () => settingsVm.removeLocation(loc.id),
+                                  ),
+                                ),
                     ),
                   ),
                 ),

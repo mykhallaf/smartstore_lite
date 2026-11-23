@@ -48,9 +48,9 @@ class _HeaderInterceptor extends Interceptor {
 
 class _RetryInterceptor extends Interceptor {
   final Dio dio;
-  final int maxRetries;
+  static const int maxRetries = 2;
 
-  _RetryInterceptor(this.dio, {this.maxRetries = 2});
+  _RetryInterceptor(this.dio);
 
   @override
   Future<void> onError(

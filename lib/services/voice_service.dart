@@ -92,8 +92,10 @@ class VoiceService extends ChangeNotifier {
     notifyListeners();
 
     await _stt.listen(
-      listenFor: const Duration(seconds: 8),
-      pauseFor: const Duration(seconds: 3),
+      listenOptions: SpeechListenOptions(
+        listenFor: const Duration(seconds: 8),
+        pauseFor: const Duration(seconds: 3),
+      ),
       onResult: (result) {
         _lastTranscript = result.recognizedWords;
         notifyListeners();
