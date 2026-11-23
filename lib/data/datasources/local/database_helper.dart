@@ -7,10 +7,11 @@ import '../../../core/utils/validators.dart';
 import '../../models/location_model.dart';
 import '../../models/product_model.dart';
 import '../../models/stock_movement_model.dart';
+import '../../models/user_model.dart';
 
 class DatabaseHelper {
   static const _dbName = 'smartstore_lite.db';
-  static const _dbVersion = 1;
+  static const _dbVersion = 2;
   final String _password;
   final Uuid _uuid = const Uuid();
   Database? _db;
@@ -37,7 +38,15 @@ class DatabaseHelper {
         await db.execute('PRAGMA foreign_keys = ON');
       },
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
     );
+  }
+
+  /// Additive migrations only: existing rows are never dropped.
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute('ALTER TABLE users ADD COLUMN last_login_at INTEGER');
+    }
   }
 
   Future<void> lockDatabase() async {
@@ -58,7 +67,8 @@ class DatabaseHelper {
         name TEXT NOT NULL,
         email TEXT NOT NULL UNIQUE,
         role TEXT NOT NULL,
-        default_location_id TEXT
+        default_location_id TEXT,
+        last_login_at INTEGER
       )
     ''');
 
@@ -144,6 +154,40 @@ class DatabaseHelper {
       name: 'Central Warehouse',
       type: 'warehouse',
     ).toMap());
+  }
+
+  /// Inserts or updates a cached profile without touching columns the auth
+  /// layer doesn't own (e.g. default_location_id).
+  Future<void> upsertUser(AppUser user) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      // email is UNIQUE: drop a stale row left by a deleted/recreated account.
+      await txn.delete(
+        'users',
+        where: 'email = ? AND uid != ?',
+        whereArgs: [user.email, user.uid],
+      );
+      await txn.rawInsert('''
+        INSERT INTO users (uid, name, email, role, last_login_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(uid) DO UPDATE SET
+          name = excluded.name,
+          email = excluded.email,
+          role = excluded.role,
+          last_login_at = COALESCE(excluded.last_login_at, users.last_login_at)
+      ''', [user.uid, user.name, user.email, user.role.name, user.lastLoginAt]);
+    });
+  }
+
+  Future<AppUser?> getUserByUid(String uid) async {
+    final db = await database;
+    final rows = await db.query(
+      'users',
+      where: 'uid = ?',
+      whereArgs: [uid],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : AppUser.fromMap(rows.first);
   }
 
   Future<List<StoreLocation>> getAllLocations() async {

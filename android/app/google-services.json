@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "401405039164",
+    "project_id": "smartstore-ab9b4",
+    "storage_bucket": "smartstore-ab9b4.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:401405039164:android:e8a4df7bc187caa22ca939",
+        "android_client_info": {
+          "package_name": "com.example.smartstore_lite"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCx3Fr3sKzxiS8PstJFTJpg2MQZGycwcCw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

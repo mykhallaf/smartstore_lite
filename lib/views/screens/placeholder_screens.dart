@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import '../../viewmodels/auth_viewmodel.dart';
 
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
@@ -22,10 +24,7 @@ class SplashScreen extends StatelessWidget {
               style: Theme.of(context).textTheme.headlineMedium,
             ),
             const SizedBox(height: 24),
-            FilledButton(
-              onPressed: () => context.go('/dashboard'),
-              child: const Text('Enter App'),
-            ),
+            const CircularProgressIndicator(),
           ],
         ),
       ),
@@ -33,14 +32,38 @@ class SplashScreen extends StatelessWidget {
   }
 }
 
-class AuthScreen extends StatelessWidget {
-  const AuthScreen({super.key});
+class AccessDeniedScreen extends StatelessWidget {
+  const AccessDeniedScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Sign In')),
-      body: const Center(child: Text('Member 2: Authentication Screen')),
+      appBar: AppBar(title: const Text('Access Denied')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.lock_outline,
+                size: 56,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'This area is available to managers only.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: () => context.go('/dashboard'),
+                child: const Text('Back to Dashboard'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -50,11 +73,36 @@ class DashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthViewModel>();
+    final user = auth.currentUser;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Dashboard')),
+      appBar: AppBar(
+        title: const Text('Dashboard'),
+        actions: [
+          IconButton(
+            tooltip: 'Sign out',
+            icon: const Icon(Icons.logout),
+            onPressed: () => context.read<AuthViewModel>().signOut(),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (user != null)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.account_circle_outlined),
+                title: Text(user.name.isEmpty ? user.email : user.name),
+                subtitle: Text(
+                  auth.isOfflineSession
+                      ? '${user.role.label} • Offline session'
+                      : user.role.label,
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
           ListTile(
             leading: const Icon(Icons.inventory_2_outlined),
             title: const Text('Products (Member 3)'),
@@ -67,12 +115,13 @@ class DashboardScreen extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push('/movements'),
           ),
-          ListTile(
-            leading: const Icon(Icons.bar_chart),
-            title: const Text('Reports (Member 4)'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/reports'),
-          ),
+          if (auth.isManager)
+            ListTile(
+              leading: const Icon(Icons.bar_chart),
+              title: const Text('Reports (Member 4)'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/reports'),
+            ),
           ListTile(
             leading: const Icon(Icons.settings_outlined),
             title: const Text('Settings, Voice & Notifications (Member 1)'),

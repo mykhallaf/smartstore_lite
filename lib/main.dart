@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'core/config/app_config.dart';
@@ -7,8 +8,10 @@ import 'core/theme/theme_provider.dart';
 import 'data/datasources/local/database_helper.dart';
 import 'data/datasources/remote/dio_client.dart';
 import 'data/datasources/remote/open_food_facts_service.dart';
+import 'firebase_options.dart';
 import 'services/notification_service.dart';
 import 'services/voice_service.dart';
+import 'viewmodels/auth_viewmodel.dart';
 import 'viewmodels/settings_viewmodel.dart';
 
 Future<void> main() async {
@@ -29,6 +32,14 @@ Future<void> main() async {
 
   final voiceService = VoiceService();
 
+  final authViewModel = AuthViewModel(
+    dbHelper,
+    firebaseReady: await _initFirebase(),
+  );
+  AppRouter.init(authViewModel);
+  // Not awaited: the router shows the splash screen until this completes.
+  authViewModel.restoreSession();
+
   runApp(
     MultiProvider(
       providers: [
@@ -38,13 +49,30 @@ Future<void> main() async {
         Provider<NotificationService>.value(value: notificationService),
         ChangeNotifierProvider<ThemeProvider>.value(value: themeProvider),
         ChangeNotifierProvider<VoiceService>.value(value: voiceService),
+        ChangeNotifierProvider<AuthViewModel>.value(value: authViewModel),
         ChangeNotifierProvider<SettingsViewModel>(
-          create: (_) => SettingsViewModel(dbHelper),
+          create: (_) => SettingsViewModel(dbHelper, authViewModel),
         ),
       ],
       child: SmartStoreApp(dbHelper: dbHelper),
     ),
   );
+}
+
+/// Returns false instead of crashing if Firebase can't start (e.g. on a
+/// platform not yet added via `flutterfire configure`), so the rest of the
+/// app and offline sign-in keep working.
+Future<bool> _initFirebase() async {
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    return true;
+  } catch (e) {
+    debugPrint('Firebase not initialized (${e.runtimeType}). '
+        'Add google-services.json or run `flutterfire configure`.');
+    return false;
+  }
 }
 
 class SmartStoreApp extends StatefulWidget {

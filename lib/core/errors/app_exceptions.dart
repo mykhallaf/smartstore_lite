@@ -34,6 +34,12 @@ class ValidationException extends AppException {
   const ValidationException(super.message) : super(code: 'VALIDATION_ERROR');
 }
 
+class PermissionDeniedException extends AppException {
+  const PermissionDeniedException([
+    super.message = 'Only a manager can perform this action.',
+  ]) : super(code: 'PERMISSION_DENIED');
+}
+
 class InsufficientStockException extends AppException {
   const InsufficientStockException([
     super.message = 'Stock out quantity cannot exceed available stock.',

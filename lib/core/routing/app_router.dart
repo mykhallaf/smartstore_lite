@@ -1,47 +1,106 @@
 import 'package:go_router/go_router.dart';
+import '../../viewmodels/auth_viewmodel.dart';
+import '../../views/screens/auth_screen.dart';
 import '../../views/screens/placeholder_screens.dart';
 import '../../views/screens/settings_screen.dart';
 
 class AppRouter {
-  static final GoRouter router = GoRouter(
-    initialLocation: '/splash',
-    routes: [
-      GoRoute(
-        path: '/splash',
-        builder: (context, state) => const SplashScreen(),
+  static const splashRoute = '/splash';
+  static const authRoute = '/auth';
+  static const homeRoute = '/dashboard';
+  static const accessDeniedRoute = '/access-denied';
+
+  /// Single source of truth for routes Staff may not open. Sub-routes
+  /// (e.g. /reports/daily) are covered too.
+  static const managerOnlyRoutes = <String>['/reports'];
+
+  static GoRouter? _router;
+
+  /// The app-wide router. [init] must run first (done in main.dart).
+  static GoRouter get router {
+    final router = _router;
+    if (router == null) {
+      throw StateError('AppRouter.init() must be called before use.');
+    }
+    return router;
+  }
+
+  static GoRouter init(AuthViewModel auth) => _router = createRouter(auth);
+
+  static bool isManagerOnly(String location) => managerOnlyRoutes.any(
+        (route) => location == route || location.startsWith('$route/'),
+      );
+
+  static String? redirectFor({
+    required String location,
+    required bool isRestoring,
+    required bool isAuthenticated,
+    required bool isManager,
+  }) {
+    // Wait on the splash screen until restoreSession() finishes.
+    if (isRestoring) return location == splashRoute ? null : splashRoute;
+
+    if (!isAuthenticated) return location == authRoute ? null : authRoute;
+
+    if (location == authRoute || location == splashRoute) return homeRoute;
+
+    if (!isManager && isManagerOnly(location)) return accessDeniedRoute;
+
+    return null;
+  }
+
+  static GoRouter createRouter(AuthViewModel auth) {
+    return GoRouter(
+      initialLocation: splashRoute,
+      refreshListenable: auth,
+      redirect: (context, state) => redirectFor(
+        location: state.matchedLocation,
+        isRestoring: auth.isRestoring,
+        isAuthenticated: auth.isAuthenticated,
+        isManager: auth.isManager,
       ),
-      GoRoute(
-        path: '/auth',
-        builder: (context, state) => const AuthScreen(),
-      ),
-      GoRoute(
-        path: '/dashboard',
-        builder: (context, state) => const DashboardScreen(),
-      ),
-      GoRoute(
-        path: '/products',
-        builder: (context, state) => const ProductsScreen(),
-        routes: [
-          GoRoute(
-            path: ':barcode',
-            builder: (context, state) => ProductDetailScreen(
-              barcode: state.pathParameters['barcode'] ?? '',
+      routes: [
+        GoRoute(
+          path: splashRoute,
+          builder: (context, state) => const SplashScreen(),
+        ),
+        GoRoute(
+          path: authRoute,
+          builder: (context, state) => const AuthScreen(),
+        ),
+        GoRoute(
+          path: accessDeniedRoute,
+          builder: (context, state) => const AccessDeniedScreen(),
+        ),
+        GoRoute(
+          path: homeRoute,
+          builder: (context, state) => const DashboardScreen(),
+        ),
+        GoRoute(
+          path: '/products',
+          builder: (context, state) => const ProductsScreen(),
+          routes: [
+            GoRoute(
+              path: ':barcode',
+              builder: (context, state) => ProductDetailScreen(
+                barcode: state.pathParameters['barcode'] ?? '',
+              ),
             ),
-          ),
-        ],
-      ),
-      GoRoute(
-        path: '/movements',
-        builder: (context, state) => const StockMovementsScreen(),
-      ),
-      GoRoute(
-        path: '/reports',
-        builder: (context, state) => const ReportsScreen(),
-      ),
-      GoRoute(
-        path: '/settings',
-        builder: (context, state) => const SettingsScreen(),
-      ),
-    ],
-  );
+          ],
+        ),
+        GoRoute(
+          path: '/movements',
+          builder: (context, state) => const StockMovementsScreen(),
+        ),
+        GoRoute(
+          path: '/reports',
+          builder: (context, state) => const ReportsScreen(),
+        ),
+        GoRoute(
+          path: '/settings',
+          builder: (context, state) => const SettingsScreen(),
+        ),
+      ],
+    );
+  }
 }

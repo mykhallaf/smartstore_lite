@@ -15,8 +15,8 @@ dependencies:
   sqflite_sqlcipher: ^3.1.0+1
   path: ^1.9.0
   shared_preferences: ^2.3.3
-  firebase_core: ^3.8.1
-  firebase_auth: ^5.3.4
+  firebase_core: ^3.15.2
+  firebase_auth: ^5.7.0
   cloud_firestore: ^5.5.1
   connectivity_plus: ^6.1.0
   flutter_tts: ^4.2.0
@@ -24,6 +24,8 @@ dependencies:
   flutter_local_notifications: ^18.0.1
   uuid: ^4.5.1
   intl: ^0.19.0
+  flutter_secure_storage: ^11.2.0
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:
