@@ -7,6 +7,7 @@ import '../../views/screens/product_form_screen.dart';
 import '../../views/screens/products_screen.dart';
 import '../../views/screens/reports_screen.dart';
 import '../../views/screens/settings_screen.dart';
+import '../../views/screens/splash_screen.dart';
 import '../../views/screens/stock_movements_screen.dart';
 
 class AppRouter {
