@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../core/utils/validators.dart';
 import '../../data/models/user_model.dart';
 import '../../viewmodels/auth_viewmodel.dart';
+import '../../core/theme/app_theme.dart';
 
 enum AuthMode { signIn, register, forgotPassword }
 
@@ -101,7 +102,7 @@ class _AuthScreenState extends State<AuthScreen> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.all(context.spacing.lg),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Form(
@@ -115,26 +116,27 @@ class _AuthScreenState extends State<AuthScreen> {
                         size: 56,
                         color: theme.colorScheme.primary,
                       ),
-                      const SizedBox(height: 8),
+                      SizedBox(height: context.spacing.sm),
                       Text(
                         'SmartStore Lite',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.headlineSmall,
                       ),
-                      const SizedBox(height: 24),
+                      SizedBox(height: context.spacing.lg),
                       if (_mode == AuthMode.forgotPassword && _resetSent)
                         _ResetConfirmation(email: _emailController.text.trim())
                       else
                         ..._buildFields(busy),
                       if (auth.errorMessage != null) ...[
-                        const SizedBox(height: 12),
+                        SizedBox(height: context.spacing.md),
                         Text(
                           auth.errorMessage!,
-                          style: TextStyle(color: theme.colorScheme.error),
+                          style: theme.textTheme.bodyMedium
+                              ?.copyWith(color: theme.colorScheme.error),
                           textAlign: TextAlign.center,
                         ),
                       ],
-                      const SizedBox(height: 20),
+                      SizedBox(height: context.spacing.lg),
                       if (!(_mode == AuthMode.forgotPassword && _resetSent))
                         FilledButton(
                           onPressed: busy ? null : _submit,
@@ -148,7 +150,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                 )
                               : Text(_submitLabel),
                         ),
-                      const SizedBox(height: 12),
+                      SizedBox(height: context.spacing.md),
                       ..._buildModeLinks(busy),
                     ],
                   ),
@@ -178,7 +180,7 @@ class _AuthScreenState extends State<AuthScreen> {
           ),
           validator: (v) => Validators.validateRequiredText(v, 'Name'),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: context.spacing.md),
       ],
       TextFormField(
         controller: _emailController,
@@ -195,7 +197,7 @@ class _AuthScreenState extends State<AuthScreen> {
         onFieldSubmitted: needsPassword ? null : (_) => _submit(),
       ),
       if (needsPassword) ...[
-        const SizedBox(height: 12),
+        SizedBox(height: context.spacing.md),
         TextFormField(
           controller: _passwordController,
           enabled: !busy,
@@ -222,7 +224,7 @@ class _AuthScreenState extends State<AuthScreen> {
         ),
       ],
       if (isRegister) ...[
-        const SizedBox(height: 12),
+        SizedBox(height: context.spacing.md),
         TextFormField(
           controller: _confirmController,
           enabled: !busy,
@@ -235,9 +237,9 @@ class _AuthScreenState extends State<AuthScreen> {
           validator: (v) =>
               Validators.validatePasswordMatch(v, _passwordController.text),
         ),
-        const SizedBox(height: 16),
+        SizedBox(height: context.spacing.md),
         Text('Role', style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 8),
+        SizedBox(height: context.spacing.sm),
         SegmentedButton<UserRole>(
           segments: const [
             ButtonSegment(
@@ -300,7 +302,7 @@ class _ResetConfirmation extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(context.spacing.md),
         child: Column(
           children: [
             Icon(
@@ -308,7 +310,7 @@ class _ResetConfirmation extends StatelessWidget {
               size: 40,
               color: Theme.of(context).colorScheme.primary,
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: context.spacing.sm),
             Text(
               'If an account exists for $email, a password reset link is on '
               'its way. Check your inbox and spam folder.',
