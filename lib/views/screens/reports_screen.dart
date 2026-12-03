@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../data/models/report_models.dart';
 import '../../data/repositories/report_repository.dart';
 import '../../services/csv_export_service.dart';
+import '../../services/voice_service.dart';
 import '../../viewmodels/reports_viewmodel.dart';
 import '../widgets/movement_tile.dart';
 
@@ -38,6 +39,26 @@ class _ReportsView extends StatelessWidget {
   static final _money = NumberFormat('#,##0.00');
   static final _day = DateFormat('d MMM y');
 
+  /// Listens for a command such as "this week" or "export" and speaks the
+  /// answer, which is also shown in a SnackBar.
+  Future<void> _voiceCommand(BuildContext context) async {
+    final voice = context.read<VoiceService>();
+    if (voice.isListening) return voice.stopListening();
+    final vm = context.read<ReportsViewModel>();
+    final messenger = ScaffoldMessenger.of(context);
+    await voice.startListening(
+      onCommandParsed: (command) async {
+        final reply = await vm.handleVoiceCommand(command.rawText);
+        messenger.showSnackBar(SnackBar(content: Text(reply)));
+        await voice.speak(reply);
+      },
+    );
+    // Still not listening: the microphone is unavailable or was refused.
+    if (!voice.isListening && voice.statusMessage != 'Ready') {
+      messenger.showSnackBar(SnackBar(content: Text(voice.statusMessage)));
+    }
+  }
+
   Future<void> _pickRange(BuildContext context) async {
     final vm = context.read<ReportsViewModel>();
     final picked = await showDateRangePicker(
@@ -58,6 +79,24 @@ class _ReportsView extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Reports'),
         actions: [
+          IconButton(
+            tooltip: 'Voice command',
+            icon: Icon(
+              context.watch<VoiceService>().isListening
+                  ? Icons.mic
+                  : Icons.mic_none,
+            ),
+            onPressed: () => _voiceCommand(context),
+          ),
+          IconButton(
+            tooltip: 'Read report aloud',
+            icon: const Icon(Icons.volume_up_outlined),
+            onPressed: vm.isLoading
+                ? null
+                : () => context.read<VoiceService>().speak(
+                      vm.summarySentence(),
+                    ),
+          ),
           IconButton(
             tooltip: 'Export to CSV',
             icon: const Icon(Icons.file_download_outlined),

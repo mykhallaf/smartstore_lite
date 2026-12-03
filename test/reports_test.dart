@@ -10,6 +10,7 @@ import 'package:smartstore_lite/data/models/report_models.dart';
 import 'package:smartstore_lite/data/models/stock_movement_model.dart';
 import 'package:smartstore_lite/data/repositories/report_repository.dart';
 import 'package:smartstore_lite/services/csv_export_service.dart';
+import 'package:smartstore_lite/services/voice_service.dart';
 import 'package:smartstore_lite/viewmodels/reports_viewmodel.dart';
 import 'package:smartstore_lite/views/screens/reports_screen.dart';
 
@@ -48,6 +49,21 @@ class FakeLocationsDb implements DatabaseHelper {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Pretends the user said [phrase]; records what was read aloud.
+class FakeVoice extends VoiceService {
+  String phrase = 'read the report';
+  final spoken = <String>[];
+
+  @override
+  Future<void> startListening({
+    required void Function(VoiceCommandResult result) onCommandParsed,
+  }) async =>
+      onCommandParsed(parseCommand(phrase));
+
+  @override
+  Future<void> speak(String text) async => spoken.add(text);
+}
+
 /// Keeps the exported file instead of opening the share sheet.
 class FakeExporter extends CsvExportService {
   String? fileName;
@@ -80,10 +96,12 @@ void main() {
   late FakeReportDao dao;
   late FakeExporter exporter;
   late ReportsViewModel vm;
+  late FakeVoice voice;
 
   setUp(() async {
     dao = FakeReportDao();
     exporter = FakeExporter();
+    voice = FakeVoice();
     vm = ReportsViewModel(
       ReportRepository(dao, FakeLocationsDb()),
       exporter,
@@ -149,6 +167,50 @@ void main() {
     expect(vm.message, contains('No movements'));
   });
 
+  test('voice periods change the range and answer with the summary', () async {
+    await vm.load();
+    expect(await vm.handleVoiceCommand('show today'), startsWith('Total'));
+    expect(
+        vm.range,
+        DateTimeRange(
+            start: DateTime(2026, 12, 4), end: DateTime(2026, 12, 4)));
+
+    await vm.handleVoiceCommand('Yesterday please');
+    expect(vm.range.start, DateTime(2026, 12, 3));
+    expect(vm.range.end, DateTime(2026, 12, 3));
+
+    await vm.handleVoiceCommand('this week');
+    expect(vm.range.start, DateTime(2026, 11, 28));
+
+    await vm.handleVoiceCommand('last 30 days');
+    expect(vm.range.start, DateTime(2026, 11, 5));
+  });
+
+  test('voice export shares the CSV; unknown phrases get help', () async {
+    dao.rows = [row(MovementType.stockIn, 5, to: 'shop')];
+    await vm.load();
+    expect(await vm.handleVoiceCommand('export it'), 'Exporting 1 movement.');
+    expect(exporter.csv, isNotNull);
+    expect(await vm.handleVoiceCommand('hello'), ReportsViewModel.voiceHelp);
+  });
+
+  test('summary names the period, top category and fastest movers', () async {
+    dao.categories = const [CategoryValue('Dairy', 300)];
+    dao.fastest = const [
+      MovingProduct(barcode: '1', name: 'Milk', unitsOut: 12),
+      MovingProduct(barcode: '2', name: 'Rice', unitsOut: 4),
+    ];
+    dao.rows = [row(MovementType.stockOut, 12, from: 'shop')];
+    await vm.setRange(DateTimeRange(
+        start: DateTime(2026, 12, 1), end: DateTime(2026, 12, 3)));
+    expect(
+      vm.summarySentence(),
+      'Total stock value is 300.00. The largest category is Dairy. '
+      'From 1 December to 3 December, the fastest moving products are '
+      'Milk, 12 units; Rice, 4 units. There was 1 movement.',
+    );
+  });
+
   Future<void> pumpScreen(WidgetTester tester, Size size) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -166,6 +228,7 @@ void main() {
         Provider<ReportRepository>.value(
             value: ReportRepository(dao, FakeLocationsDb())),
         Provider<CsvExportService>.value(value: exporter),
+        ChangeNotifierProvider<VoiceService>.value(value: voice),
       ],
       child: MaterialApp(theme: AppTheme.light, home: const ReportsScreen()),
     ));
@@ -195,5 +258,21 @@ void main() {
     await tester.tap(find.byTooltip('Export to CSV'));
     await tester.pumpAndSettle();
     expect(exporter.csv, isNotNull);
+  });
+
+  testWidgets('voice command answers aloud and in a SnackBar', (tester) async {
+    await pumpScreen(tester, const Size(400, 1400));
+    voice.phrase = 'this week';
+    await tester.tap(find.byTooltip('Voice command'));
+    await tester.pumpAndSettle();
+    expect(voice.spoken.single, startsWith('Total stock value is 420.00.'));
+    expect(find.byType(SnackBar), findsOneWidget);
+  });
+
+  testWidgets('read aloud button speaks the summary', (tester) async {
+    await pumpScreen(tester, const Size(400, 1400));
+    await tester.tap(find.byTooltip('Read report aloud'));
+    await tester.pump();
+    expect(voice.spoken.single, contains('Milk, 12 units'));
   });
 }

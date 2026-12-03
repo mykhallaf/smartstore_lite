@@ -23,13 +23,83 @@ class ReportsViewModel extends ChangeNotifier {
   bool _isExporting = false;
   String? _message;
 
+  /// The current date; replaced in tests.
+  final DateTime Function() _today;
+
   /// [today] is for tests; the default range is the last 30 days.
-  ReportsViewModel(this._repository, this._exporter, {DateTime? today}) {
-    final end = DateUtils.dateOnly(today ?? DateTime.now());
-    _range = DateTimeRange(
-      start: end.subtract(const Duration(days: 29)),
+  ReportsViewModel(this._repository, this._exporter, {DateTime? today})
+      : _today = (() => DateUtils.dateOnly(today ?? DateTime.now())) {
+    _range = lastDays(30);
+  }
+
+  /// The [days] days ending today, today included.
+  DateTimeRange lastDays(int days) {
+    final end = _today();
+    return DateTimeRange(
+      start: end.subtract(Duration(days: days - 1)),
       end: end,
     );
+  }
+
+  /// What the voice command understands, for the help message.
+  static const voiceHelp = 'Say "today", "yesterday", "this week", '
+      '"this month", "export" or "read the report".';
+
+  /// Acts on a spoken command and returns what to say back.
+  ///
+  /// A period ("today", "this week", ...) changes the range and returns the
+  /// new summary; "export" shares the CSV; "read", "summary" or "report"
+  /// returns the summary; anything else returns [voiceHelp].
+  Future<String> handleVoiceCommand(String transcript) async {
+    final text = transcript.toLowerCase();
+    bool says(List<String> words) => words.any(text.contains);
+
+    if (says(['export', 'csv'])) {
+      await exportCsv();
+      final n = _movements.length;
+      return message ?? 'Exporting $n movement${n == 1 ? '' : 's'}.';
+    }
+
+    final yesterday = _today().subtract(const Duration(days: 1));
+    final DateTimeRange? period = says(['yesterday'])
+        ? DateTimeRange(start: yesterday, end: yesterday)
+        : says(['today'])
+            ? lastDays(1)
+            : says(['week', '7 days', 'seven days'])
+                ? lastDays(7)
+                : says(['month', '30 days', 'thirty days'])
+                    ? lastDays(30)
+                    : null;
+    if (period != null) {
+      await setRange(period);
+      return summarySentence();
+    }
+
+    if (says(['read', 'summary', 'report'])) return summarySentence();
+    return voiceHelp;
+  }
+
+  /// The report in a few spoken sentences.
+  String summarySentence() {
+    final day = DateFormat('d MMMM');
+    final money = NumberFormat('0.00');
+    final period = _range.start == _range.end
+        ? 'On ${day.format(_range.start)}'
+        : 'From ${day.format(_range.start)} to ${day.format(_range.end)}';
+    final parts = <String>[
+      'Total stock value is ${money.format(totalValue)}.',
+    ];
+    final top = chartCategories;
+    if (top.isNotEmpty) {
+      parts.add('The largest category is ${top.first.category}.');
+    }
+    parts.add(_fastest.isEmpty
+        ? '$period, no stock was taken out.'
+        : '$period, the fastest moving products are '
+            '${_fastest.map((p) => '${p.name}, ${p.unitsOut} units').join('; ')}.');
+    parts.add(
+        'There ${_movements.length == 1 ? 'was 1 movement' : 'were ${_movements.length} movements'}.');
+    return parts.join(' ');
   }
 
   DateTimeRange get range => _range;
