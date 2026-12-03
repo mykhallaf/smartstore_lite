@@ -134,32 +134,6 @@ class DashboardScreen extends StatelessWidget {
   }
 }
 
-class ProductsScreen extends StatelessWidget {
-  const ProductsScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Products')),
-      body: const Center(child: Text('Member 3: Products Catalog')),
-    );
-  }
-}
-
-class ProductDetailScreen extends StatelessWidget {
-  final String barcode;
-
-  const ProductDetailScreen({super.key, required this.barcode});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text('Product $barcode')),
-      body: Center(child: Text('Member 3: Details for $barcode')),
-    );
-  }
-}
-
 class StockMovementsScreen extends StatelessWidget {
   const StockMovementsScreen({super.key});
 

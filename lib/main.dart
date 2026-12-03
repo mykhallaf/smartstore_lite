@@ -8,6 +8,7 @@ import 'core/theme/theme_provider.dart';
 import 'data/datasources/local/database_helper.dart';
 import 'data/datasources/remote/dio_client.dart';
 import 'data/datasources/remote/open_food_facts_service.dart';
+import 'data/repositories/product_repository.dart';
 import 'firebase_options.dart';
 import 'services/notification_service.dart';
 import 'services/voice_service.dart';
@@ -46,6 +47,9 @@ Future<void> main() async {
         Provider<AppConfig>.value(value: config),
         Provider<DatabaseHelper>.value(value: dbHelper),
         Provider<OpenFoodFactsService>.value(value: apiService),
+        Provider<ProductRepository>(
+          create: (_) => ProductRepository(dbHelper, apiService),
+        ),
         Provider<NotificationService>.value(value: notificationService),
         ChangeNotifierProvider<ThemeProvider>.value(value: themeProvider),
         ChangeNotifierProvider<VoiceService>.value(value: voiceService),
