@@ -319,29 +319,44 @@ class DatabaseHelper {
     return rows.map((r) => r['product_barcode'] as String).toSet();
   }
 
+  /// Every product with its quantity over all locations. A product with no
+  /// movements has quantity 0.
+  static const _stockPerProduct = '''
+    SELECT p.name, p.price, p.low_stock_threshold,
+      COALESCE(SUM(
+        CASE WHEN m.to_location_id IS NOT NULL
+          AND m.type IN ('stockIn', 'adjustment', 'transfer')
+          THEN m.quantity ELSE 0 END
+        - CASE WHEN m.from_location_id IS NOT NULL
+          AND m.type IN ('stockOut', 'transfer')
+          THEN m.quantity ELSE 0 END
+      ), 0) AS quantity
+    FROM products p
+    LEFT JOIN stock_movements m ON m.product_barcode = p.barcode
+    GROUP BY p.barcode
+  ''';
+
+  Future<List<String>> getLowStockNames() async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT name FROM ($_stockPerProduct)
+      WHERE quantity < low_stock_threshold
+      ORDER BY name COLLATE NOCASE
+    ''');
+    return rows.map((r) => r['name'] as String).toList();
+  }
+
   /// Totals for the Dashboard. Movements count from [since], in milliseconds.
   Future<DashboardSummary> getDashboardSummary(int since) async {
     final db = await database;
 
-    // First the quantity of every product over all locations, then the totals.
-    // A product with no movements has quantity 0.
+    // First the quantity of every product, then the totals.
     final stock = await db.rawQuery('''
       SELECT
         COALESCE(SUM(price * quantity), 0) AS stock_value,
         COUNT(CASE WHEN quantity < low_stock_threshold THEN 1 END) AS low_stock
       FROM (
-        SELECT p.price, p.low_stock_threshold,
-          COALESCE(SUM(
-            CASE WHEN m.to_location_id IS NOT NULL
-              AND m.type IN ('stockIn', 'adjustment', 'transfer')
-              THEN m.quantity ELSE 0 END
-            - CASE WHEN m.from_location_id IS NOT NULL
-              AND m.type IN ('stockOut', 'transfer')
-              THEN m.quantity ELSE 0 END
-          ), 0) AS quantity
-        FROM products p
-        LEFT JOIN stock_movements m ON m.product_barcode = p.barcode
-        GROUP BY p.barcode
+        $_stockPerProduct
       )
     ''');
 

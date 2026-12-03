@@ -13,6 +13,8 @@ class DashboardRepository {
   Future<DashboardSummary> getSummary(int since) =>
       _db.getDashboardSummary(since);
 
+  Future<List<String>> getLowStockNames() => _db.getLowStockNames();
+
   Future<bool> isOnline() async =>
       _hasNetwork(await _connectivity.checkConnectivity());
 

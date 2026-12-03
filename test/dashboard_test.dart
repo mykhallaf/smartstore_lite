@@ -6,6 +6,7 @@ import 'package:smartstore_lite/core/theme/app_theme.dart';
 import 'package:smartstore_lite/data/models/user_model.dart';
 import 'package:smartstore_lite/data/models/dashboard_summary.dart';
 import 'package:smartstore_lite/data/repositories/dashboard_repository.dart';
+import 'package:smartstore_lite/services/voice_service.dart';
 import 'package:smartstore_lite/viewmodels/auth_viewmodel.dart';
 import 'package:smartstore_lite/viewmodels/dashboard_viewmodel.dart';
 import 'package:smartstore_lite/views/screens/dashboard_screen.dart';
@@ -16,6 +17,10 @@ class FakeRepository implements DashboardRepository {
   bool fails = false;
   int pending = 0;
   int? askedSince;
+  List<String> lowStock = [];
+
+  @override
+  Future<List<String>> getLowStockNames() async => lowStock;
 
   @override
   Future<DashboardSummary> getSummary(int since) async {
@@ -48,6 +53,14 @@ class FakeAuth extends ChangeNotifier implements AuthViewModel {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Remembers what it was asked to say.
+class FakeVoice extends VoiceService {
+  String? spoken;
+
+  @override
+  Future<void> speak(String text) async => spoken = text;
+}
+
 void main() {
   late FakeRepository repository;
   late DashboardViewModel vm;
@@ -78,6 +91,13 @@ void main() {
     expect(vm.syncStatus, 'Offline, 2 changes waiting');
   });
 
+  test('the low-stock list is turned into a sentence', () async {
+    expect(await vm.lowStockAnnouncement(), 'No products are low on stock.');
+    repository.lowStock = ['Milk', 'Rice'];
+    expect(await vm.lowStockAnnouncement(),
+        '2 products are low on stock: Milk, Rice.');
+  });
+
   test('a database error gives a message instead of crashing', () async {
     repository.fails = true;
     await vm.load();
@@ -90,8 +110,11 @@ void main() {
     tester.view.physicalSize = const Size(360, 740);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    repository.lowStock = ['Milk'];
+    final voice = FakeVoice();
     await tester.pumpWidget(MultiProvider(
       providers: [
+        ChangeNotifierProvider<VoiceService>.value(value: voice),
         Provider<DashboardRepository>.value(value: repository),
         ChangeNotifierProvider<AuthViewModel>(create: (_) => FakeAuth()),
       ],
@@ -101,5 +124,10 @@ void main() {
     expect(find.text('190.00'), findsOneWidget);
     expect(find.text('Online, no changes waiting'), findsOneWidget);
     expect(find.text('Reports'), findsNothing);
+
+    await tester.ensureVisible(find.text('Read low-stock list'));
+    await tester.tap(find.text('Read low-stock list'));
+    await tester.pumpAndSettle();
+    expect(voice.spoken, '1 product is low on stock: Milk.');
   });
 }

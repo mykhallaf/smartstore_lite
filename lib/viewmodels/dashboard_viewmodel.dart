@@ -37,6 +37,18 @@ class DashboardViewModel extends ChangeNotifier {
     return '$network, $waiting ${waiting == 1 ? 'change' : 'changes'} waiting';
   }
 
+  /// The sentence spoken for the low-stock list.
+  Future<String> lowStockAnnouncement() async {
+    try {
+      final names = await _repository.getLowStockNames();
+      if (names.isEmpty) return 'No products are low on stock.';
+      final products = names.length == 1 ? 'product is' : 'products are';
+      return '${names.length} $products low on stock: ${names.join(', ')}.';
+    } catch (_) {
+      return 'Could not read the low-stock list.';
+    }
+  }
+
   Future<void> load() async {
     _isLoading = true;
     _errorMessage = null;

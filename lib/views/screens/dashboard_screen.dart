@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/repositories/dashboard_repository.dart';
+import '../../services/voice_service.dart';
 import '../../viewmodels/auth_viewmodel.dart';
 import '../../viewmodels/dashboard_viewmodel.dart';
 
@@ -30,6 +31,12 @@ class _DashboardView extends StatelessWidget {
     final vm = context.read<DashboardViewModel>();
     await context.push(route);
     await vm.load();
+  }
+
+  Future<void> _readLowStock(BuildContext context) async {
+    final voice = context.read<VoiceService>();
+    final vm = context.read<DashboardViewModel>();
+    await voice.speak(await vm.lowStockAnnouncement());
   }
 
   @override
@@ -75,6 +82,11 @@ class _DashboardView extends StatelessWidget {
             gap,
             Text('Overview', style: theme.textTheme.titleMedium),
             _overview(context, vm),
+            OutlinedButton.icon(
+              onPressed: () => _readLowStock(context),
+              icon: const Icon(Icons.volume_up_outlined),
+              label: const Text('Read low-stock list'),
+            ),
             gap,
             Text('Menu', style: theme.textTheme.titleMedium),
             _menu(context, auth.isManager),
