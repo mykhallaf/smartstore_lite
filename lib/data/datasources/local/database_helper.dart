@@ -379,17 +379,49 @@ class DatabaseHelper {
     );
   }
 
+  /// Movements of one product, newest first. The two rows of a transfer are
+  /// merged into one entry that has both locations; its id is the group id.
+  Future<List<StockMovement>> getMovementHistory(
+    String barcode, {
+    int limit = 100,
+  }) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT COALESCE(transfer_group_id, id) AS id, product_barcode, type,
+        MAX(from_location_id) AS from_location_id,
+        MAX(to_location_id) AS to_location_id,
+        MAX(quantity) AS quantity, user_id, MAX(timestamp) AS timestamp,
+        MIN(sync_status) AS sync_status, transfer_group_id,
+        MAX(needs_review) AS needs_review
+      FROM stock_movements
+      WHERE product_barcode = ?
+      GROUP BY COALESCE(transfer_group_id, id)
+      ORDER BY timestamp DESC
+      LIMIT ?
+    ''', [barcode, limit]);
+    return rows.map(StockMovement.fromMap).toList();
+  }
+
+  /// Saves one stock in, stock out or adjustment and queues it for upload.
+  /// An adjustment's [StockMovement.quantity] is signed: negative removes
+  /// stock. Anything that removes stock is refused when it would go negative.
   Future<void> recordMovement(StockMovement movement) async {
     final db = await database;
     await db.transaction((txn) async {
-      if (movement.type == MovementType.stockOut &&
-          movement.fromLocationId != null) {
+      final sourceId = switch (movement.type) {
+        MovementType.stockOut => movement.fromLocationId,
+        MovementType.adjustment when movement.quantity < 0 =>
+          movement.toLocationId,
+        _ => null,
+      };
+      if (sourceId != null) {
         final available = await getStockForProductAtLocation(
           movement.productBarcode,
-          movement.fromLocationId!,
+          sourceId,
           executor: txn,
         );
-        final error = Validators.validateStockOut(movement.quantity, available);
+        final error =
+            Validators.validateStockOut(movement.quantity.abs(), available);
         if (error != null) {
           throw InsufficientStockException(error);
         }
