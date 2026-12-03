@@ -248,11 +248,30 @@ class DatabaseHelper {
   Future<void> upsertProductOffline(Product product) async {
     final db = await database;
     await db.transaction((txn) async {
-      await txn.insert(
-        'products',
-        product.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      // Update in place on a repeated barcode. REPLACE would delete the old
+      // row first, and ON DELETE CASCADE would erase its stock movements.
+      await txn.rawInsert('''
+        INSERT INTO products (barcode, name, brand, category, image_url,
+          price, low_stock_threshold, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(barcode) DO UPDATE SET
+          name = excluded.name,
+          brand = excluded.brand,
+          category = excluded.category,
+          image_url = excluded.image_url,
+          price = excluded.price,
+          low_stock_threshold = excluded.low_stock_threshold,
+          updated_at = excluded.updated_at
+      ''', [
+        product.barcode,
+        product.name,
+        product.brand,
+        product.category,
+        product.imageUrl,
+        product.price,
+        product.lowStockThreshold,
+        product.updatedAt,
+      ]);
 
       await txn.insert('pending_changes', {
         'id': _uuid.v4(),
@@ -264,6 +283,23 @@ class DatabaseHelper {
         'retry_count': 0,
       });
     });
+  }
+
+  Future<List<Product>> getAllProducts() async {
+    final db = await database;
+    final rows = await db.query('products', orderBy: 'name COLLATE NOCASE');
+    return rows.map(Product.fromMap).toList();
+  }
+
+  Future<Product?> getProduct(String barcode) async {
+    final db = await database;
+    final rows = await db.query(
+      'products',
+      where: 'barcode = ?',
+      whereArgs: [barcode],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : Product.fromMap(rows.first);
   }
 
   Future<void> recordMovement(StockMovement movement) async {
