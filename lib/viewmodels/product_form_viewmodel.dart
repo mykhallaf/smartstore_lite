@@ -12,6 +12,7 @@ class ProductFormViewModel extends ChangeNotifier {
 
   Product? _product;
   Map<StoreLocation, int> _stock = {};
+  int _defaultThreshold = 5;
   bool _isBusy = false;
   String? _message;
 
@@ -25,9 +26,17 @@ class ProductFormViewModel extends ChangeNotifier {
   Product? get product => _product;
   Map<StoreLocation, int> get stock => _stock;
 
+  /// The threshold a new product starts with, as chosen in Settings.
+  int get defaultThreshold => _defaultThreshold;
+
   Future<void> load() async {
     final code = barcode;
-    if (code == null) return;
+    if (code == null) {
+      await _run(() async {
+        _defaultThreshold = await _repository.getDefaultThreshold();
+      });
+      return;
+    }
     await _run(() async {
       _product = await _repository.getProduct(code);
       if (_product == null) {

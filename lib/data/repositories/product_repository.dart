@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/errors/app_exceptions.dart';
 import '../datasources/local/database_helper.dart';
 import '../datasources/remote/open_food_facts_service.dart';
@@ -8,6 +9,14 @@ import '../models/product_model.dart';
 /// The only place view-models get product data from. It decides whether a
 /// value comes from SQLite or from Open Food Facts.
 class ProductRepository {
+  /// Where Settings saves the default low-stock threshold.
+  static const thresholdKey = 'default_low_stock_threshold';
+
+  Future<int> getDefaultThreshold() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(thresholdKey) ?? 5;
+  }
+
   final DatabaseHelper _db;
   final OpenFoodFactsService _api;
 

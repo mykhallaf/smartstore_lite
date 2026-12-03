@@ -3,10 +3,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../data/datasources/local/database_helper.dart';
 import '../data/models/location_model.dart';
+import '../data/repositories/product_repository.dart';
 import 'auth_viewmodel.dart';
 
 class SettingsViewModel extends ChangeNotifier {
-  static const _thresholdKey = 'default_low_stock_threshold';
+  static const _thresholdKey = ProductRepository.thresholdKey;
   static const _languageKey = 'app_language_code';
   static const _notificationsEnabledKey = 'notifications_enabled';
 

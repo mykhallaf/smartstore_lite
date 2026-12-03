@@ -56,7 +56,9 @@ class _ProductFormState extends State<_ProductForm> {
       _barcode.text = vm.barcode ?? '';
       await vm.load();
       final product = vm.product;
-      if (!mounted || product == null) return;
+      if (!mounted) return;
+      if (!vm.isEditing) _threshold.text = '${vm.defaultThreshold}';
+      if (product == null) return;
       _fillDetails(product);
       _price.text = product.price.toString();
       _threshold.text = product.lowStockThreshold.toString();

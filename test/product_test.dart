@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smartstore_lite/core/errors/app_exceptions.dart';
 import 'package:smartstore_lite/core/theme/app_theme.dart';
 import 'package:smartstore_lite/data/datasources/local/database_helper.dart';
@@ -124,6 +125,14 @@ void main() {
     expect(second.message, contains('already exists'));
   });
 
+  test('a new product starts with the threshold from Settings', () async {
+    SharedPreferences.setMockInitialValues(
+        {ProductRepository.thresholdKey: 12});
+    final vm = ProductFormViewModel(repository);
+    await vm.load();
+    expect(vm.defaultThreshold, 12);
+  });
+
   test('search matches every word', () async {
     await save(ProductFormViewModel(repository));
     final vm = ProductListViewModel(repository);
@@ -134,7 +143,8 @@ void main() {
     expect(vm.products, isEmpty);
   });
 
-  Product item(String id, String name, String category, double price) => Product(
+  Product item(String id, String name, String category, double price) =>
+      Product(
         barcode: id,
         name: name,
         brand: '',
@@ -203,7 +213,8 @@ void main() {
     expect(find.text('Products'), findsOneWidget);
   });
 
-  testWidgets('wide layout shows details beside the list, and rotating keeps '
+  testWidgets(
+      'wide layout shows details beside the list, and rotating keeps '
       'what was typed', (tester) async {
     await pumpScreen(tester, const Size(1000, 700));
     await tester.tap(find.text('Milk'));
