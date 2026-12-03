@@ -6,12 +6,15 @@ import 'core/routing/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
 import 'data/datasources/local/database_helper.dart';
+import 'data/datasources/local/report_dao.dart';
 import 'data/datasources/remote/dio_client.dart';
 import 'data/datasources/remote/open_food_facts_service.dart';
 import 'data/repositories/dashboard_repository.dart';
 import 'data/repositories/movement_repository.dart';
 import 'data/repositories/product_repository.dart';
+import 'data/repositories/report_repository.dart';
 import 'firebase_options.dart';
+import 'services/csv_export_service.dart';
 import 'services/notification_service.dart';
 import 'services/voice_service.dart';
 import 'viewmodels/auth_viewmodel.dart';
@@ -55,6 +58,10 @@ Future<void> main() async {
         Provider<MovementRepository>(
           create: (_) => MovementRepository(dbHelper),
         ),
+        Provider<ReportRepository>(
+          create: (_) => ReportRepository(ReportDao(dbHelper), dbHelper),
+        ),
+        Provider<CsvExportService>(create: (_) => CsvExportService()),
         Provider<DashboardRepository>(
           create: (_) => DashboardRepository(dbHelper),
         ),

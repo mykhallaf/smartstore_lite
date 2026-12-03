@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/stock_movement_model.dart';
 import '../../data/repositories/movement_repository.dart';
 import '../../services/voice_service.dart';
 import '../../viewmodels/stock_movement_viewmodel.dart';
+import '../widgets/movement_tile.dart';
 
 /// Records stock in, stock out, adjustments and transfers, and shows the
 /// selected product's stock per location and its movement history.
@@ -331,66 +331,15 @@ class _MovementsViewState extends State<_MovementsView> {
           child: const Text('No movements yet.'),
         )
       else
-        for (final m in vm.history) _historyTile(m, vm),
+        for (final m in vm.history)
+          MovementTile(movement: m, locationName: vm.locationName),
     ];
   }
-
-  Widget _historyTile(StockMovement m, StockMovementViewModel vm) {
-    final when = DateFormat('d MMM y, HH:mm')
-        .format(DateTime.fromMillisecondsSinceEpoch(m.timestamp));
-    final where = switch (m.type) {
-      MovementType.transfer =>
-        '${vm.locationName(m.fromLocationId)} → ${vm.locationName(m.toLocationId)}',
-      MovementType.stockOut => vm.locationName(m.fromLocationId),
-      _ => vm.locationName(m.toLocationId),
-    };
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(_icon(m.type)),
-      title: Text('${m.type.label}  ${_signedQuantity(m)}'),
-      subtitle: Text('$where\n$when'),
-      isThreeLine: true,
-      trailing: _syncIcon(m),
-    );
-  }
-
-  Widget _syncIcon(StockMovement m) {
-    if (m.needsReview || m.syncStatus == SyncStatus.conflict) {
-      return Tooltip(
-        message: 'Needs manager review',
-        child: Icon(
-          Icons.warning_amber,
-          color: Theme.of(context).colorScheme.error,
-        ),
-      );
-    }
-    return m.syncStatus == SyncStatus.synced
-        ? const Tooltip(message: 'Synced', child: Icon(Icons.cloud_done))
-        : const Tooltip(
-            message: 'Waiting to sync',
-            child: Icon(Icons.cloud_upload_outlined),
-          );
-  }
-
-  static String _signedQuantity(StockMovement m) => switch (m.type) {
-        MovementType.stockIn => '+${m.quantity}',
-        MovementType.stockOut => '-${m.quantity}',
-        MovementType.adjustment =>
-          m.quantity > 0 ? '+${m.quantity}' : '${m.quantity}',
-        MovementType.transfer => '${m.quantity}',
-      };
 
   static String _shortLabel(MovementType type) => switch (type) {
         MovementType.stockIn => 'In',
         MovementType.stockOut => 'Out',
         MovementType.adjustment => 'Adjust',
         MovementType.transfer => 'Transfer',
-      };
-
-  static IconData _icon(MovementType type) => switch (type) {
-        MovementType.stockIn => Icons.south_west,
-        MovementType.stockOut => Icons.north_east,
-        MovementType.adjustment => Icons.tune,
-        MovementType.transfer => Icons.swap_horiz,
       };
 }
