@@ -302,6 +302,22 @@ class DatabaseHelper {
     return rows.isEmpty ? null : Product.fromMap(rows.first);
   }
 
+  /// Barcodes of products with at least one unit at [locationId]. One grouped
+  /// query, instead of calculating the stock of every product separately.
+  Future<Set<String>> getBarcodesInStock(String locationId) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT product_barcode FROM stock_movements
+      WHERE to_location_id = ? OR from_location_id = ?
+      GROUP BY product_barcode
+      HAVING SUM(CASE
+        WHEN to_location_id = ? THEN quantity
+        ELSE -quantity
+      END) > 0
+    ''', [locationId, locationId, locationId]);
+    return rows.map((r) => r['product_barcode'] as String).toSet();
+  }
+
   Future<void> recordMovement(StockMovement movement) async {
     final db = await database;
     await db.transaction((txn) async {

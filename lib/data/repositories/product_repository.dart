@@ -17,6 +17,11 @@ class ProductRepository {
 
   Future<Product?> getProduct(String barcode) => _db.getProduct(barcode);
 
+  Future<List<StoreLocation>> getLocations() => _db.getAllLocations();
+
+  Future<Set<String>> getBarcodesInStock(String locationId) =>
+      _db.getBarcodesInStock(locationId);
+
   /// Saves locally and queues the change for upload.
   Future<void> save(Product product) => _db.upsertProductOffline(product);
 
