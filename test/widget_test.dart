@@ -7,7 +7,7 @@ import 'package:smartstore_lite/data/models/product_model.dart';
 import 'package:smartstore_lite/data/models/stock_movement_model.dart';
 import 'package:smartstore_lite/services/offline_credential_store.dart';
 import 'package:smartstore_lite/services/voice_service.dart';
-import 'package:smartstore_lite/views/screens/placeholder_screens.dart';
+import 'package:smartstore_lite/views/screens/splash_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -141,6 +141,6 @@ void main() {
       MaterialApp(theme: AppTheme.light, home: const SplashScreen()),
     );
     expect(find.text('SmartStore Lite'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
   });
 }

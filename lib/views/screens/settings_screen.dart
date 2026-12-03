@@ -7,6 +7,7 @@ import '../../services/notification_service.dart';
 import '../../services/voice_service.dart';
 import '../../viewmodels/auth_viewmodel.dart';
 import '../../viewmodels/settings_viewmodel.dart';
+import '../widgets/profile_card.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -146,7 +147,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final settingsVm = context.watch<SettingsViewModel>();
     final voiceService = context.watch<VoiceService>();
     final notificationService = context.read<NotificationService>();
-    final canManage = context.watch<AuthViewModel>().isManager;
+    final auth = context.watch<AuthViewModel>();
+    final canManage = auth.isManager;
 
     return Scaffold(
       appBar: AppBar(
@@ -157,6 +159,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (auth.currentUser != null) ...[
+                  Text(
+                    'Profile',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  ProfileCard(
+                    user: auth.currentUser!,
+                    isOfflineSession: auth.isOfflineSession,
+                    // The router sends a signed-out user to the login screen.
+                    onSignOut: auth.signOut,
+                  ),
+                  const SizedBox(height: 24),
+                ],
                 Text(
                   'Appearance & Language',
                   style: Theme.of(context).textTheme.titleMedium,
