@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import '../../viewmodels/auth_viewmodel.dart';
 import '../../views/screens/auth_screen.dart';
+import '../../views/screens/dashboard_screen.dart';
 import '../../views/screens/placeholder_screens.dart';
 import '../../views/screens/product_form_screen.dart';
 import '../../views/screens/products_screen.dart';

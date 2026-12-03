@@ -1,12 +1,18 @@
 import 'dart:async';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:smartstore_lite/core/theme/app_theme.dart';
+import 'package:smartstore_lite/data/models/user_model.dart';
 import 'package:smartstore_lite/data/models/dashboard_summary.dart';
 import 'package:smartstore_lite/data/repositories/dashboard_repository.dart';
+import 'package:smartstore_lite/viewmodels/auth_viewmodel.dart';
 import 'package:smartstore_lite/viewmodels/dashboard_viewmodel.dart';
+import 'package:smartstore_lite/views/screens/dashboard_screen.dart';
 
 /// Stands in for the database and the network.
 class FakeRepository implements DashboardRepository {
-  final network = StreamController<bool>();
+  final network = StreamController<bool>.broadcast();
   bool fails = false;
   int pending = 0;
   int? askedSince;
@@ -28,6 +34,18 @@ class FakeRepository implements DashboardRepository {
 
   @override
   Stream<bool> watchOnline() => network.stream;
+}
+
+/// Nobody signed in, which is enough to draw the Dashboard.
+class FakeAuth extends ChangeNotifier implements AuthViewModel {
+  @override
+  AppUser? get currentUser => null;
+
+  @override
+  bool get isManager => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -65,5 +83,19 @@ void main() {
     await vm.load();
     expect(vm.errorMessage, isNotNull);
     expect(vm.isLoading, isFalse);
+  });
+
+  testWidgets('shows the totals and hides Reports from staff', (tester) async {
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        Provider<DashboardRepository>.value(value: repository),
+        ChangeNotifierProvider<AuthViewModel>(create: (_) => FakeAuth()),
+      ],
+      child: MaterialApp(theme: AppTheme.light, home: const DashboardScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('190.00'), findsOneWidget);
+    expect(find.text('Online, no changes waiting'), findsOneWidget);
+    expect(find.text('Reports'), findsNothing);
   });
 }
