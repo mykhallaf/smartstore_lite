@@ -8,6 +8,7 @@ import '../../services/voice_service.dart';
 import '../../viewmodels/auth_viewmodel.dart';
 import '../../viewmodels/settings_viewmodel.dart';
 import '../widgets/profile_card.dart';
+import '../../core/theme/app_theme.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -83,7 +84,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       validator: (v) =>
                           Validators.validateRequiredText(v, 'Location name'),
                     ),
-                    const SizedBox(height: 12),
+                    SizedBox(height: context.spacing.md),
                     DropdownButtonFormField<String>(
                       initialValue: selectedType,
                       decoration: const InputDecoration(
@@ -102,7 +103,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         }
                       },
                     ),
-                    const SizedBox(height: 12),
+                    SizedBox(height: context.spacing.md),
                     TextFormField(
                       controller: addressController,
                       decoration: const InputDecoration(
@@ -157,35 +158,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: settingsVm.isLoading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.all(context.spacing.md),
               children: [
                 if (auth.currentUser != null) ...[
                   Text(
                     'Profile',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  const SizedBox(height: 8),
+                  SizedBox(height: context.spacing.sm),
                   ProfileCard(
                     user: auth.currentUser!,
                     isOfflineSession: auth.isOfflineSession,
                     // The router sends a signed-out user to the login screen.
                     onSignOut: auth.signOut,
                   ),
-                  const SizedBox(height: 24),
+                  SizedBox(height: context.spacing.lg),
                 ],
                 Text(
                   'Appearance & Language',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: context.spacing.sm),
                 Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.all(context.spacing.md),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text('Theme Mode'),
-                        const SizedBox(height: 8),
+                        SizedBox(height: context.spacing.sm),
                         SegmentedButton<ThemeMode>(
                           segments: const [
                             ButtonSegment(
@@ -209,7 +210,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             themeProvider.setThemeMode(selection.first);
                           },
                         ),
-                        const SizedBox(height: 16),
+                        SizedBox(height: context.spacing.md),
                         DropdownButtonFormField<String>(
                           initialValue: settingsVm.languageCode,
                           decoration: const InputDecoration(
@@ -235,15 +236,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
+                SizedBox(height: context.spacing.lg),
                 Text(
                   'Inventory Thresholds & Notifications',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: context.spacing.sm),
                 Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.all(context.spacing.md),
                     child: Column(
                       children: [
                         SwitchListTile(
@@ -255,7 +256,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           value: settingsVm.notificationsEnabled,
                           onChanged: settingsVm.setNotificationsEnabled,
                         ),
-                        const SizedBox(height: 12),
+                        SizedBox(height: context.spacing.md),
                         Row(
                           children: [
                             Expanded(
@@ -270,7 +271,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 12),
+                            SizedBox(width: context.spacing.md),
                             SizedBox(
                               width: 100,
                               child: FilledButton(
@@ -300,7 +301,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
+                        SizedBox(height: context.spacing.md),
                         OutlinedButton.icon(
                           onPressed: () {
                             notificationService.showLowStockAlert(
@@ -317,24 +318,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
+                SizedBox(height: context.spacing.lg),
                 Text(
                   'Voice Assistant (TTS & STT)',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: context.spacing.sm),
                 Card(
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.all(context.spacing.md),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text('Status: ${voiceService.statusMessage}'),
                         if (voiceService.lastTranscript.isNotEmpty) ...[
-                          const SizedBox(height: 4),
+                          SizedBox(height: context.spacing.xs),
                           Text('Transcript: "${voiceService.lastTranscript}"'),
                         ],
-                        const SizedBox(height: 12),
+                        SizedBox(height: context.spacing.md),
                         Row(
                           children: [
                             Expanded(
@@ -348,7 +349,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 label: const Text('Test TTS'),
                               ),
                             ),
-                            const SizedBox(width: 12),
+                            SizedBox(width: context.spacing.md),
                             Expanded(
                               child: OutlinedButton.icon(
                                 onPressed: () {
@@ -387,7 +388,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
+                SizedBox(height: context.spacing.lg),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -403,7 +404,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: context.spacing.sm),
                 ...settingsVm.locations.map(
                   (loc) => Card(
                     child: ListTile(

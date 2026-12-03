@@ -46,6 +46,11 @@ class AppSpacing extends ThemeExtension<AppSpacing> {
   }
 }
 
+/// Shortcut for the theme's spacing scale: `context.spacing.md`.
+extension AppSpacingContext on BuildContext {
+  AppSpacing get spacing => Theme.of(this).extension<AppSpacing>()!;
+}
+
 class AppTheme {
   static const _seedColor = Color(0xFF0F6CBD);
 
