@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:provider/provider.dart';
-import '../../viewmodels/auth_viewmodel.dart';
 
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
@@ -64,98 +62,6 @@ class AccessDeniedScreen extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class DashboardScreen extends StatelessWidget {
-  const DashboardScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final auth = context.watch<AuthViewModel>();
-    final user = auth.currentUser;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Dashboard'),
-        actions: [
-          IconButton(
-            tooltip: 'Sign out',
-            icon: const Icon(Icons.logout),
-            onPressed: () => context.read<AuthViewModel>().signOut(),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (user != null)
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.account_circle_outlined),
-                title: Text(user.name.isEmpty ? user.email : user.name),
-                subtitle: Text(
-                  auth.isOfflineSession
-                      ? '${user.role.label} • Offline session'
-                      : user.role.label,
-                ),
-              ),
-            ),
-          const SizedBox(height: 8),
-          ListTile(
-            leading: const Icon(Icons.inventory_2_outlined),
-            title: const Text('Products (Member 3)'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/products'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.swap_horiz),
-            title: const Text('Stock Movements (Member 4)'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/movements'),
-          ),
-          if (auth.isManager)
-            ListTile(
-              leading: const Icon(Icons.bar_chart),
-              title: const Text('Reports (Member 4)'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/reports'),
-            ),
-          ListTile(
-            leading: const Icon(Icons.settings_outlined),
-            title: const Text('Settings, Voice & Notifications (Member 1)'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/settings'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class ProductsScreen extends StatelessWidget {
-  const ProductsScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Products')),
-      body: const Center(child: Text('Member 3: Products Catalog')),
-    );
-  }
-}
-
-class ProductDetailScreen extends StatelessWidget {
-  final String barcode;
-
-  const ProductDetailScreen({super.key, required this.barcode});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text('Product $barcode')),
-      body: Center(child: Text('Member 3: Details for $barcode')),
     );
   }
 }

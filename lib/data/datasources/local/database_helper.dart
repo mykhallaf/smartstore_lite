@@ -4,6 +4,7 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/errors/app_exceptions.dart';
 import '../../../core/utils/validators.dart';
+import '../../models/dashboard_summary.dart';
 import '../../models/location_model.dart';
 import '../../models/product_model.dart';
 import '../../models/stock_movement_model.dart';
@@ -248,11 +249,30 @@ class DatabaseHelper {
   Future<void> upsertProductOffline(Product product) async {
     final db = await database;
     await db.transaction((txn) async {
-      await txn.insert(
-        'products',
-        product.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      // Update in place on a repeated barcode. REPLACE would delete the old
+      // row first, and ON DELETE CASCADE would erase its stock movements.
+      await txn.rawInsert('''
+        INSERT INTO products (barcode, name, brand, category, image_url,
+          price, low_stock_threshold, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(barcode) DO UPDATE SET
+          name = excluded.name,
+          brand = excluded.brand,
+          category = excluded.category,
+          image_url = excluded.image_url,
+          price = excluded.price,
+          low_stock_threshold = excluded.low_stock_threshold,
+          updated_at = excluded.updated_at
+      ''', [
+        product.barcode,
+        product.name,
+        product.brand,
+        product.category,
+        product.imageUrl,
+        product.price,
+        product.lowStockThreshold,
+        product.updatedAt,
+      ]);
 
       await txn.insert('pending_changes', {
         'id': _uuid.v4(),
@@ -264,6 +284,99 @@ class DatabaseHelper {
         'retry_count': 0,
       });
     });
+  }
+
+  Future<List<Product>> getAllProducts() async {
+    final db = await database;
+    final rows = await db.query('products', orderBy: 'name COLLATE NOCASE');
+    return rows.map(Product.fromMap).toList();
+  }
+
+  Future<Product?> getProduct(String barcode) async {
+    final db = await database;
+    final rows = await db.query(
+      'products',
+      where: 'barcode = ?',
+      whereArgs: [barcode],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : Product.fromMap(rows.first);
+  }
+
+  /// Barcodes of products with at least one unit at [locationId]. One grouped
+  /// query, instead of calculating the stock of every product separately.
+  Future<Set<String>> getBarcodesInStock(String locationId) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT product_barcode FROM stock_movements
+      WHERE to_location_id = ? OR from_location_id = ?
+      GROUP BY product_barcode
+      HAVING SUM(CASE
+        WHEN to_location_id = ? THEN quantity
+        ELSE -quantity
+      END) > 0
+    ''', [locationId, locationId, locationId]);
+    return rows.map((r) => r['product_barcode'] as String).toSet();
+  }
+
+  /// Every product with its quantity over all locations. A product with no
+  /// movements has quantity 0.
+  static const _stockPerProduct = '''
+    SELECT p.name, p.price, p.low_stock_threshold,
+      COALESCE(SUM(
+        CASE WHEN m.to_location_id IS NOT NULL
+          AND m.type IN ('stockIn', 'adjustment', 'transfer')
+          THEN m.quantity ELSE 0 END
+        - CASE WHEN m.from_location_id IS NOT NULL
+          AND m.type IN ('stockOut', 'transfer')
+          THEN m.quantity ELSE 0 END
+      ), 0) AS quantity
+    FROM products p
+    LEFT JOIN stock_movements m ON m.product_barcode = p.barcode
+    GROUP BY p.barcode
+  ''';
+
+  Future<List<String>> getLowStockNames() async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT name FROM ($_stockPerProduct)
+      WHERE quantity < low_stock_threshold
+      ORDER BY name COLLATE NOCASE
+    ''');
+    return rows.map((r) => r['name'] as String).toList();
+  }
+
+  /// Totals for the Dashboard. Movements count from [since], in milliseconds.
+  Future<DashboardSummary> getDashboardSummary(int since) async {
+    final db = await database;
+
+    // First the quantity of every product, then the totals.
+    final stock = await db.rawQuery('''
+      SELECT
+        COALESCE(SUM(price * quantity), 0) AS stock_value,
+        COUNT(CASE WHEN quantity < low_stock_threshold THEN 1 END) AS low_stock
+      FROM (
+        $_stockPerProduct
+      )
+    ''');
+
+    // A transfer is stored as two rows with one group id: count it once.
+    final movements = await db.rawQuery('''
+      SELECT COUNT(DISTINCT COALESCE(transfer_group_id, id)) AS total
+      FROM stock_movements
+      WHERE timestamp >= ?
+    ''', [since]);
+
+    final pending = await db.rawQuery(
+      'SELECT COUNT(*) AS total FROM pending_changes',
+    );
+
+    return DashboardSummary(
+      stockValue: (stock.first['stock_value'] as num).toDouble(),
+      lowStockCount: stock.first['low_stock'] as int,
+      todayMovements: movements.first['total'] as int,
+      pendingChanges: pending.first['total'] as int,
+    );
   }
 
   Future<void> recordMovement(StockMovement movement) async {

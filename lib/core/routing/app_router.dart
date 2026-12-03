@@ -1,7 +1,10 @@
 import 'package:go_router/go_router.dart';
 import '../../viewmodels/auth_viewmodel.dart';
 import '../../views/screens/auth_screen.dart';
+import '../../views/screens/dashboard_screen.dart';
 import '../../views/screens/placeholder_screens.dart';
+import '../../views/screens/product_form_screen.dart';
+import '../../views/screens/products_screen.dart';
 import '../../views/screens/settings_screen.dart';
 
 class AppRouter {
@@ -80,10 +83,15 @@ class AppRouter {
           path: '/products',
           builder: (context, state) => const ProductsScreen(),
           routes: [
+            // Must stay above ':barcode', which would otherwise match "new".
+            GoRoute(
+              path: 'new',
+              builder: (context, state) => const ProductFormScreen(),
+            ),
             GoRoute(
               path: ':barcode',
-              builder: (context, state) => ProductDetailScreen(
-                barcode: state.pathParameters['barcode'] ?? '',
+              builder: (context, state) => ProductFormScreen(
+                barcode: state.pathParameters['barcode'],
               ),
             ),
           ],
