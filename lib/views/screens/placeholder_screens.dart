@@ -66,18 +66,6 @@ class AccessDeniedScreen extends StatelessWidget {
   }
 }
 
-class StockMovementsScreen extends StatelessWidget {
-  const StockMovementsScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Stock Movements')),
-      body: const Center(child: Text('Member 4: Movements & Transfers')),
-    );
-  }
-}
-
 class ReportsScreen extends StatelessWidget {
   const ReportsScreen({super.key});
 

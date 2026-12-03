@@ -6,6 +6,7 @@ import '../../views/screens/placeholder_screens.dart';
 import '../../views/screens/product_form_screen.dart';
 import '../../views/screens/products_screen.dart';
 import '../../views/screens/settings_screen.dart';
+import '../../views/screens/stock_movements_screen.dart';
 
 class AppRouter {
   static const splashRoute = '/splash';
@@ -98,7 +99,11 @@ class AppRouter {
         ),
         GoRoute(
           path: '/movements',
-          builder: (context, state) => const StockMovementsScreen(),
+          // `/movements?barcode=...` opens with that product selected.
+          builder: (context, state) => StockMovementsScreen(
+            userId: auth.currentUser?.uid ?? '',
+            barcode: state.uri.queryParameters['barcode'],
+          ),
         ),
         GoRoute(
           path: '/reports',
