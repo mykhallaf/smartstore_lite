@@ -86,6 +86,10 @@ void main() {
   });
 
   testWidgets('shows the totals and hides Reports from staff', (tester) async {
+    // A narrow phone, where an overflowing tile would fail the test.
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(MultiProvider(
       providers: [
         Provider<DashboardRepository>.value(value: repository),

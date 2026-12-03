@@ -22,7 +22,7 @@ class DashboardScreen extends StatelessWidget {
 class _DashboardView extends StatelessWidget {
   const _DashboardView();
 
-  /// Screens at least this wide show the summary cards in two columns.
+  /// Screens at least this wide put more cards in each row.
   static const _wideWidth = 600.0;
 
   /// Opens another screen, then reloads: it may have changed the totals.
@@ -36,8 +36,10 @@ class _DashboardView extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthViewModel>();
     final vm = context.watch<DashboardViewModel>();
-    final spacing = Theme.of(context).extension<AppSpacing>()!;
+    final theme = Theme.of(context);
+    final spacing = theme.extension<AppSpacing>()!;
     final user = auth.currentUser;
+    final gap = SizedBox(height: spacing.md);
 
     return Scaffold(
       appBar: AppBar(
@@ -54,96 +56,184 @@ class _DashboardView extends StatelessWidget {
         child: ListView(
           padding: EdgeInsets.all(spacing.md),
           children: [
-            if (user != null)
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.account_circle_outlined),
-                  title: Text(user.name.isEmpty ? user.email : user.name),
-                  subtitle: Text(
-                    auth.isOfflineSession
-                        ? '${user.role.label} • Offline session'
-                        : user.role.label,
-                  ),
-                ),
+            if (user != null) ...[
+              Text(
+                'Hello, ${user.name.isEmpty ? user.email : user.name}',
+                style: theme.textTheme.headlineSmall,
               ),
-            SizedBox(height: spacing.sm),
+              Text(
+                auth.isOfflineSession
+                    ? '${user.role.label} • Offline session'
+                    : user.role.label,
+                style: theme.textTheme.bodyMedium,
+              ),
+              gap,
+            ],
             if (vm.isLoading) const LinearProgressIndicator(),
             if (vm.errorMessage != null) Text(vm.errorMessage!),
-            _summaryCards(vm, spacing),
-            SizedBox(height: spacing.sm),
-            _link(context, Icons.inventory_2_outlined, 'Products', '/products'),
-            _link(context, Icons.swap_horiz, 'Stock Movements', '/movements'),
-            if (auth.isManager)
-              _link(context, Icons.bar_chart, 'Reports', '/reports'),
-            _link(context, Icons.settings_outlined, 'Settings', '/settings'),
+            _syncBanner(vm, theme.colorScheme),
+            gap,
+            Text('Overview', style: theme.textTheme.titleMedium),
+            _overview(context, vm),
+            gap,
+            Text('Menu', style: theme.textTheme.titleMedium),
+            _menu(context, auth.isManager),
           ],
         ),
       ),
     );
   }
 
-  Widget _summaryCards(DashboardViewModel vm, AppSpacing spacing) {
+  Widget _syncBanner(DashboardViewModel vm, ColorScheme colors) {
+    return Card(
+      color: vm.isOnline
+          ? colors.secondaryContainer
+          : colors.surfaceContainerHighest,
+      child: ListTile(
+        leading: Icon(vm.isOnline ? Icons.cloud_queue : Icons.cloud_off),
+        title: const Text('Sync status'),
+        subtitle: Text(vm.syncStatus),
+      ),
+    );
+  }
+
+  /// The three totals: the stock value on top on a phone, all in one row on a
+  /// wide screen.
+  Widget _overview(BuildContext context, DashboardViewModel vm) {
+    final colors = Theme.of(context).colorScheme;
     final summary = vm.summary;
-    final cards = [
-      _card(
-        Icons.payments_outlined,
-        'Total stock value',
-        summary?.stockValue.toStringAsFixed(2),
+    final hasLowStock = (summary?.lowStockCount ?? 0) > 0;
+    final value = _stat(
+      context,
+      label: 'Total stock value',
+      value: summary?.stockValue.toStringAsFixed(2),
+    );
+    final counts = [
+      // Only stands out when there is something to restock.
+      _stat(
+        context,
+        label: 'Low-stock products',
+        value: summary?.lowStockCount.toString(),
+        color: hasLowStock ? colors.errorContainer : null,
+        onColor: hasLowStock ? colors.onErrorContainer : null,
       ),
-      _card(
-        Icons.warning_amber_outlined,
-        'Low-stock products',
-        summary?.lowStockCount.toString(),
-      ),
-      _card(
-        Icons.today_outlined,
-        "Today's movements",
-        summary?.todayMovements.toString(),
-      ),
-      _card(
-        vm.isOnline ? Icons.cloud_queue : Icons.cloud_off,
-        'Sync status',
-        vm.syncStatus,
+      _stat(
+        context,
+        label: "Today's movements",
+        value: summary?.todayMovements.toString(),
       ),
     ];
 
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth >= _wideWidth
-            ? (constraints.maxWidth - spacing.sm) / 2
-            : constraints.maxWidth;
-        return Wrap(
-          spacing: spacing.sm,
-          children: [
-            for (final card in cards) SizedBox(width: width, child: card),
-          ],
-        );
-      },
+      builder: (context, constraints) => constraints.maxWidth >= _wideWidth
+          ? _rows([value, ...counts], 3)
+          : Column(children: [
+              _rows([value], 1),
+              _rows(counts, 2)
+            ]),
     );
   }
 
-  /// [value] is null until the totals have loaded.
-  Widget _card(IconData icon, String title, String? value) {
+  /// One identical button for every screen the user may open.
+  Widget _menu(BuildContext context, bool isManager) {
+    final items = [
+      _menuButton(context, Icons.inventory_2_outlined, 'Products', '/products'),
+      _menuButton(context, Icons.swap_horiz, 'Stock Movements', '/movements'),
+      if (isManager)
+        _menuButton(context, Icons.bar_chart, 'Reports', '/reports'),
+      _menuButton(context, Icons.settings_outlined, 'Settings', '/settings'),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          _rows(items, constraints.maxWidth >= _wideWidth ? 4 : 2),
+    );
+  }
+
+  /// Lays [cards] out in rows of [columns] equally sized cells.
+  Widget _rows(List<Widget> cards, int columns) {
+    return Column(
+      children: [
+        for (var i = 0; i < cards.length; i += columns)
+          // Makes the cards of a row equally tall.
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var j = i; j < i + columns; j++)
+                  // An empty cell keeps a short last row aligned.
+                  Expanded(
+                    child: j < cards.length ? cards[j] : const SizedBox(),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// A large number under its label. [value] is null until the totals load.
+  Widget _stat(
+    BuildContext context, {
+    required String label,
+    required String? value,
+    Color? color,
+    Color? onColor,
+  }) {
+    final theme = Theme.of(context);
+    final spacing = theme.extension<AppSpacing>()!;
     return Card(
-      child: ListTile(
-        leading: Icon(icon),
-        title: Text(title),
-        subtitle: Text(value ?? '–'),
+      color: color,
+      child: Padding(
+        padding: EdgeInsets.all(spacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: theme.textTheme.bodyMedium?.copyWith(color: onColor),
+            ),
+            SizedBox(height: spacing.xs),
+            // Shrinks a long amount instead of wrapping it.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                value ?? '–',
+                style: theme.textTheme.headlineMedium?.copyWith(color: onColor),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _link(
+  Widget _menuButton(
     BuildContext context,
     IconData icon,
     String title,
     String route,
   ) {
-    return ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => _open(context, route),
+    final theme = Theme.of(context);
+    final spacing = theme.extension<AppSpacing>()!;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _open(context, route),
+        child: Padding(
+          padding: EdgeInsets.all(spacing.md),
+          child: Column(
+            children: [
+              CircleAvatar(
+                backgroundColor: theme.colorScheme.primaryContainer,
+                foregroundColor: theme.colorScheme.onPrimaryContainer,
+                child: Icon(icon),
+              ),
+              SizedBox(height: spacing.sm),
+              Text(title, textAlign: TextAlign.center),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
