@@ -11,7 +11,11 @@ class ProductFormScreen extends StatelessWidget {
   /// Null when adding a new product.
   final String? barcode;
 
-  const ProductFormScreen({super.key, this.barcode});
+  /// Set when the form is shown inside the products screen. It is then called
+  /// to close the form, instead of popping a route.
+  final VoidCallback? onClose;
+
+  const ProductFormScreen({super.key, this.barcode, this.onClose});
 
   @override
   Widget build(BuildContext context) {
@@ -20,13 +24,15 @@ class ProductFormScreen extends StatelessWidget {
         context.read<ProductRepository>(),
         barcode: barcode,
       ),
-      child: const _ProductForm(),
+      child: _ProductForm(onClose: onClose),
     );
   }
 }
 
 class _ProductForm extends StatefulWidget {
-  const _ProductForm();
+  final VoidCallback? onClose;
+
+  const _ProductForm({this.onClose});
 
   @override
   State<_ProductForm> createState() => _ProductFormState();
@@ -94,6 +100,8 @@ class _ProductFormState extends State<_ProductForm> {
           threshold: _threshold.text,
         );
     if (!mounted || !saved) return;
+    final close = widget.onClose;
+    if (close != null) return close();
     // A notification can open this screen with nothing underneath it.
     context.canPop() ? context.pop() : context.go('/products');
   }
@@ -108,7 +116,21 @@ class _ProductFormState extends State<_ProductForm> {
 
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: widget.onClose == null,
+        leading: widget.onClose == null
+            ? null
+            : CloseButton(onPressed: widget.onClose),
         title: Text(vm.isEditing ? 'Product details' : 'Add product'),
+      ),
+      // Outside the scrolling form, so Save is always visible.
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(spacing.md),
+          child: FilledButton(
+            onPressed: vm.isBusy ? null : _save,
+            child: const Text('Save'),
+          ),
+        ),
       ),
       body: Form(
         key: _formKey,
@@ -188,11 +210,6 @@ class _ProductFormState extends State<_ProductForm> {
                     trailing: Text('${entry.value}'),
                   ),
               ],
-              gap,
-              FilledButton(
-                onPressed: vm.isBusy ? null : _save,
-                child: const Text('Save'),
-              ),
             ],
           ),
         ),
