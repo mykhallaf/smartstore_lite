@@ -38,6 +38,8 @@ Each device has its own SQLite database, so the product list starts empty. Produ
 4. Try search, the category and location filters, sorting and grid view. Rotate the device to see the list and details side by side.
 5. **Voice search:** tap the mic and say "find Nutella". On the emulator, first enable **⋯ → Microphone → Virtual microphone uses host audio input**.
 
+On the Dashboard, tap **Read low-stock list** to hear it. A new product starts with the default low-stock threshold from **Settings**.
+
 Quantities stay at 0, and the location filter shows no products, until the Stock Movements screen records stock.
 
 ---
@@ -56,8 +58,8 @@ Quantities stay at 0, and the location filter shows no products, until the Stock
 - Cache the signed-in user profile and role in the `users` SQLite table so offline login works.
 - Add `go_router` redirect guard in `lib/core/routing/app_router.dart` and restrict Manager-only actions for Staff.
 
-### 🔲 Member 3: Dashboard & Product Catalog UI (Products done, Dashboard pending)
-- **Dashboard (pending):** KPI cards (total stock value, low-stock count, today's movements) + sync status indicator.
+### ✅ Member 3 (Done): Dashboard & Product Catalog UI
+- ✅ **Dashboard:** Total stock value, low-stock count, today's movements, sync status (online/offline and changes waiting), and a button that reads the low-stock list aloud (`DashboardViewModel`, `dashboard_screen.dart`). Uploading the waiting changes belongs to the sync service.
 - ✅ **Products:** Search bar with voice search, category & location filters, sorting, and List/Grid toggle (`ProductListViewModel`, `products_screen.dart`).
 - ✅ **Product Detail / Add-Edit:** Barcode lookup through `ProductRepository` (Open Food Facts, with the cached response when offline), manual entry fallback, quantity per location, and a side-by-side layout on wide screens (`ProductFormViewModel`, `product_form_screen.dart`).
 
