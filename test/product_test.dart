@@ -8,6 +8,7 @@ import 'package:smartstore_lite/data/datasources/remote/open_food_facts_service.
 import 'package:smartstore_lite/data/models/location_model.dart';
 import 'package:smartstore_lite/data/models/product_model.dart';
 import 'package:smartstore_lite/data/repositories/product_repository.dart';
+import 'package:smartstore_lite/services/voice_service.dart';
 import 'package:smartstore_lite/viewmodels/product_form_viewmodel.dart';
 import 'package:smartstore_lite/viewmodels/product_list_viewmodel.dart';
 import 'package:smartstore_lite/views/screens/products_screen.dart';
@@ -61,6 +62,15 @@ class FakeApi implements OpenFoodFactsService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Pretends the user said "find rice".
+class FakeVoice extends VoiceService {
+  @override
+  Future<void> startListening({
+    required void Function(VoiceCommandResult result) onCommandParsed,
+  }) async =>
+      onCommandParsed(parseCommand('find rice'));
 }
 
 void main() {
@@ -155,8 +165,11 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     db.products['1'] = item('1', 'Milk', 'Dairy', 30);
-    await tester.pumpWidget(Provider<ProductRepository>.value(
-      value: repository,
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        Provider<ProductRepository>.value(value: repository),
+        ChangeNotifierProvider<VoiceService>(create: (_) => FakeVoice()),
+      ],
       child: MaterialApp(theme: AppTheme.light, home: const ProductsScreen()),
     ));
     await tester.pumpAndSettle();
@@ -168,6 +181,26 @@ void main() {
     await tester.tap(find.byTooltip('Grid view'));
     await tester.pumpAndSettle();
     expect(find.byType(SliverGrid), findsOneWidget);
+  });
+
+  testWidgets('voice search fills the search box and filters', (tester) async {
+    await pumpScreen(tester, const Size(400, 800));
+    await tester.tap(find.byTooltip('Voice search'));
+    await tester.pumpAndSettle();
+    expect(find.text('rice'), findsOneWidget);
+    expect(find.text('Milk'), findsNothing);
+  });
+
+  testWidgets('a product opened in portrait moves beside the list in landscape',
+      (tester) async {
+    await pumpScreen(tester, const Size(400, 800));
+    await tester.tap(find.text('Milk'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'Name'), 'Typed');
+    tester.view.physicalSize = const Size(1000, 700);
+    await tester.pumpAndSettle();
+    expect(find.text('Typed'), findsOneWidget);
+    expect(find.text('Products'), findsOneWidget);
   });
 
   testWidgets('wide layout shows details beside the list, and rotating keeps '

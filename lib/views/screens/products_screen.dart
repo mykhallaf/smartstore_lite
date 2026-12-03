@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/product_model.dart';
 import '../../data/repositories/product_repository.dart';
+import '../../services/voice_service.dart';
 import '../../viewmodels/product_list_viewmodel.dart';
 import 'product_form_screen.dart';
+import 'product_image.dart';
 
 class ProductsScreen extends StatelessWidget {
   const ProductsScreen({super.key});
@@ -44,24 +45,37 @@ class _ProductsViewState extends State<_ProductsView> {
     super.dispose();
   }
 
-  /// Opens a product, or a new one when [barcode] is null. Wide screens show
-  /// it beside the list; narrow screens push a full page.
-  Future<void> _open(String? barcode, {required bool isWide}) async {
-    if (isWide) {
-      setState(() {
-        _selected = barcode;
-        _formKey = GlobalKey();
-      });
-      return;
-    }
-    final vm = context.read<ProductListViewModel>();
-    await context.push('/products/${barcode ?? 'new'}');
-    await vm.load();
+  /// Opens a product, or a new one when [barcode] is null. The form stays
+  /// inside this screen in both layouts, so it survives rotation either way.
+  void _open(String? barcode) {
+    setState(() {
+      _selected = barcode;
+      _formKey = GlobalKey();
+    });
   }
 
   void _close() {
     setState(() => _formKey = null);
     context.read<ProductListViewModel>().load();
+  }
+
+  /// Fills the search box with what was said, e.g. "find Juhayna milk".
+  Future<void> _voiceSearch() async {
+    final voice = context.read<VoiceService>();
+    if (voice.isListening) return voice.stopListening();
+    final vm = context.read<ProductListViewModel>();
+    await voice.startListening(
+      onCommandParsed: (command) {
+        if (!mounted) return;
+        _searchController.text = command.query;
+        vm.search(command.query);
+      },
+    );
+    // Still not listening: the microphone is unavailable or was refused.
+    if (mounted && !voice.isListening) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(voice.statusMessage)));
+    }
   }
 
   @override
@@ -93,8 +107,7 @@ class _ProductsViewState extends State<_ProductsView> {
           );
         }
 
-        // Rotated to portrait while a form was open: keep showing it, and make
-        // the system back button close it.
+        // Narrow: the form covers the list, and the system back button closes it.
         if (form != null) {
           return PopScope(
             canPop: false,
@@ -137,60 +150,73 @@ class _ProductsViewState extends State<_ProductsView> {
       ),
       floatingActionButton: FloatingActionButton(
         tooltip: 'Add product',
-        onPressed: () => _open(null, isWide: isWide),
+        onPressed: () => _open(null),
         child: const Icon(Icons.add),
       ),
       // Slivers let the search and filters scroll away on short screens.
-      body: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: EdgeInsets.all(spacing.md),
-            sliver: SliverToBoxAdapter(child: _filters(vm, spacing)),
-          ),
-          if (vm.isLoading)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (products.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(
-                child: Text(vm.errorMessage ?? 'No products found.'),
-              ),
-            )
-          else if (vm.isGrid)
+      body: SafeArea(
+        child: CustomScrollView(
+          // Keeps the scroll position while the form covers the list.
+          key: const PageStorageKey('products'),
+          slivers: [
             SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: spacing.md),
-              sliver: SliverGrid.builder(
-                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 220,
-                  mainAxisSpacing: spacing.sm,
-                  crossAxisSpacing: spacing.sm,
-                ),
-                itemCount: products.length,
-                itemBuilder: (_, i) => _card(products[i], spacing, isWide),
-              ),
-            )
-          else
-            SliverList.builder(
-              itemCount: products.length,
-              itemBuilder: (_, i) => _tile(products[i], isWide),
+              padding: EdgeInsets.all(spacing.md),
+              sliver: SliverToBoxAdapter(child: _filters(vm, spacing)),
             ),
-        ],
+            if (vm.isLoading)
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (products.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: Text(vm.errorMessage ?? 'No products found.'),
+                ),
+              )
+            else if (vm.isGrid)
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: spacing.md),
+                sliver: SliverGrid.builder(
+                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 220,
+                    mainAxisSpacing: spacing.sm,
+                    crossAxisSpacing: spacing.sm,
+                  ),
+                  itemCount: products.length,
+                  itemBuilder: (_, i) => _card(products[i], spacing, isWide),
+                ),
+              )
+            else
+              SliverList.builder(
+                itemCount: products.length,
+                itemBuilder: (_, i) => _tile(products[i], isWide),
+              ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _filters(ProductListViewModel vm, AppSpacing spacing) {
+    final voice = context.watch<VoiceService>();
     return Column(
       children: [
         TextField(
           controller: _searchController,
           onChanged: vm.search,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: 'Search by name, brand or barcode',
-            prefixIcon: Icon(Icons.search),
+            prefixIcon: const Icon(Icons.search),
+            // Shows "Listening...", then what was heard or why it failed.
+            helperText:
+                voice.statusMessage == 'Ready' ? null : voice.statusMessage,
+            suffixIcon: IconButton(
+              tooltip: 'Voice search',
+              icon: Icon(voice.isListening ? Icons.mic : Icons.mic_none),
+              onPressed: _voiceSearch,
+            ),
           ),
         ),
         SizedBox(height: spacing.sm),
@@ -254,7 +280,7 @@ class _ProductsViewState extends State<_ProductsView> {
       subtitle: Text('${product.brand} • ${product.category}'),
       trailing: Text(product.price.toStringAsFixed(2)),
       selected: isWide && _formKey != null && _selected == product.barcode,
-      onTap: () => _open(product.barcode, isWide: isWide),
+      onTap: () => _open(product.barcode),
     );
   }
 
@@ -263,7 +289,7 @@ class _ProductsViewState extends State<_ProductsView> {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => _open(product.barcode, isWide: isWide),
+        onTap: () => _open(product.barcode),
         child: Padding(
           padding: EdgeInsets.all(spacing.sm),
           child: Column(
@@ -271,10 +297,7 @@ class _ProductsViewState extends State<_ProductsView> {
               Expanded(
                 child: product.imageUrl.isEmpty
                     ? placeholder
-                    : Image.network(
-                        product.imageUrl,
-                        errorBuilder: (_, __, ___) => placeholder,
-                      ),
+                    : ProductImage(product.imageUrl),
               ),
               Text(
                 product.name,
