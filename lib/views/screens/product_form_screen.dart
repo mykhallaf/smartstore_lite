@@ -6,6 +6,7 @@ import '../../core/utils/validators.dart';
 import '../../data/models/product_model.dart';
 import '../../data/repositories/product_repository.dart';
 import '../../viewmodels/product_form_viewmodel.dart';
+import 'product_image.dart';
 
 class ProductFormScreen extends StatelessWidget {
   /// Null when adding a new product.
@@ -132,85 +133,83 @@ class _ProductFormState extends State<_ProductForm> {
           ),
         ),
       ),
-      body: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(spacing.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (vm.isBusy) const LinearProgressIndicator(),
-              if (vm.message != null)
-                Text(
-                  vm.message!,
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: theme.colorScheme.error),
-                ),
-              if (imageUrl.isNotEmpty)
-                Image.network(
-                  imageUrl,
-                  height: 160,
-                  errorBuilder: (_, __, ___) =>
-                      const Icon(Icons.image_not_supported_outlined),
-                ),
-              gap,
-              TextFormField(
-                controller: _barcode,
-                enabled: !vm.isEditing,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Barcode (EAN-13)'),
-                validator: vm.isEditing ? null : Validators.validateBarcode,
-              ),
-              if (!vm.isEditing) ...[
-                gap,
-                OutlinedButton.icon(
-                  onPressed: vm.isBusy ? null : _lookup,
-                  icon: const Icon(Icons.cloud_download_outlined),
-                  label: const Text('Fill from barcode'),
-                ),
-              ],
-              gap,
-              TextFormField(
-                controller: _name,
-                decoration: const InputDecoration(labelText: 'Name'),
-                validator: (v) => Validators.validateRequiredText(v, 'Name'),
-              ),
-              gap,
-              TextFormField(
-                controller: _brand,
-                decoration: const InputDecoration(labelText: 'Brand'),
-              ),
-              gap,
-              TextFormField(
-                controller: _category,
-                decoration: const InputDecoration(labelText: 'Category'),
-              ),
-              gap,
-              TextFormField(
-                controller: _price,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Price'),
-                validator: Validators.validatePrice,
-              ),
-              gap,
-              TextFormField(
-                controller: _threshold,
-                keyboardType: TextInputType.number,
-                decoration:
-                    const InputDecoration(labelText: 'Low-stock threshold'),
-                validator: Validators.validatePositiveQuantity,
-              ),
-              if (vm.stock.isNotEmpty) ...[
-                gap,
-                Text('Quantity by location', style: theme.textTheme.titleMedium),
-                for (final entry in vm.stock.entries)
-                  ListTile(
-                    title: Text(entry.key.name),
-                    trailing: Text('${entry.value}'),
+      body: SafeArea(
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(spacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (vm.isBusy) const LinearProgressIndicator(),
+                if (vm.message != null)
+                  Text(
+                    vm.message!,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: theme.colorScheme.error),
                   ),
+                if (imageUrl.isNotEmpty) ProductImage(imageUrl, height: 160),
+                gap,
+                TextFormField(
+                  controller: _barcode,
+                  enabled: !vm.isEditing,
+                  keyboardType: TextInputType.number,
+                  decoration:
+                      const InputDecoration(labelText: 'Barcode (EAN-13)'),
+                  validator: vm.isEditing ? null : Validators.validateBarcode,
+                ),
+                if (!vm.isEditing) ...[
+                  gap,
+                  OutlinedButton.icon(
+                    onPressed: vm.isBusy ? null : _lookup,
+                    icon: const Icon(Icons.cloud_download_outlined),
+                    label: const Text('Fill from barcode'),
+                  ),
+                ],
+                gap,
+                TextFormField(
+                  controller: _name,
+                  decoration: const InputDecoration(labelText: 'Name'),
+                  validator: (v) => Validators.validateRequiredText(v, 'Name'),
+                ),
+                gap,
+                TextFormField(
+                  controller: _brand,
+                  decoration: const InputDecoration(labelText: 'Brand'),
+                ),
+                gap,
+                TextFormField(
+                  controller: _category,
+                  decoration: const InputDecoration(labelText: 'Category'),
+                ),
+                gap,
+                TextFormField(
+                  controller: _price,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Price'),
+                  validator: Validators.validatePrice,
+                ),
+                gap,
+                TextFormField(
+                  controller: _threshold,
+                  keyboardType: TextInputType.number,
+                  decoration:
+                      const InputDecoration(labelText: 'Low-stock threshold'),
+                  validator: Validators.validatePositiveQuantity,
+                ),
+                if (vm.stock.isNotEmpty) ...[
+                  gap,
+                  Text('Quantity by location',
+                      style: theme.textTheme.titleMedium),
+                  for (final entry in vm.stock.entries)
+                    ListTile(
+                      title: Text(entry.key.name),
+                      trailing: Text('${entry.value}'),
+                    ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
