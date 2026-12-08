@@ -5,15 +5,16 @@ import '../data/models/location_model.dart';
 import '../data/models/product_model.dart';
 import '../data/models/stock_movement_model.dart';
 import '../data/repositories/movement_repository.dart';
+import '../services/notification_service.dart';
 
 extension MovementTypeLabel on MovementType {
   /// Short name for buttons and history entries.
   String get label => switch (this) {
-        MovementType.stockIn => 'Stock in',
-        MovementType.stockOut => 'Stock out',
-        MovementType.adjustment => 'Adjustment',
-        MovementType.transfer => 'Transfer',
-      };
+    MovementType.stockIn => 'Stock in',
+    MovementType.stockOut => 'Stock out',
+    MovementType.adjustment => 'Adjustment',
+    MovementType.transfer => 'Transfer',
+  };
 }
 
 /// State of the Stock Movements screen: the movement being entered, the
@@ -21,6 +22,7 @@ extension MovementTypeLabel on MovementType {
 class StockMovementViewModel extends ChangeNotifier {
   final MovementRepository _repository;
   final String _userId;
+  final NotificationService? _notifications;
 
   List<Product> _products = [];
   List<StoreLocation> _locations = [];
@@ -39,11 +41,13 @@ class StockMovementViewModel extends ChangeNotifier {
   /// [initialBarcode] preselects a product, e.g. when opened from a
   /// notification.
   StockMovementViewModel(
-    this._repository, {
-    required String userId,
-    String? initialBarcode,
-  })  : _userId = userId,
-        _barcode = initialBarcode;
+      this._repository, {
+        required String userId,
+        String? initialBarcode,
+        NotificationService? notifications,
+      })  : _userId = userId,
+        _barcode = initialBarcode,
+        _notifications = notifications;
 
   List<Product> get products => _products;
   List<StoreLocation> get locations => _locations;
@@ -77,8 +81,8 @@ class StockMovementViewModel extends ChangeNotifier {
   /// True when the movement takes stock away from [locationId].
   bool get removesStock =>
       _type == MovementType.stockOut ||
-      _type == MovementType.transfer ||
-      (_type == MovementType.adjustment && !_increase);
+          _type == MovementType.transfer ||
+          (_type == MovementType.adjustment && !_increase);
 
   /// Quantity at [locationId] that can still be taken out.
   int get available => _stock[_locationId] ?? 0;
@@ -143,7 +147,7 @@ class StockMovementViewModel extends ChangeNotifier {
   /// [query], for voice commands such as "find Juhayna milk".
   Product? findProduct(String query) {
     final words =
-        query.toLowerCase().split(' ').where((w) => w.isNotEmpty).toList();
+    query.toLowerCase().split(' ').where((w) => w.isNotEmpty).toList();
     if (words.isEmpty) return null;
     for (final p in _products) {
       final text = '${p.name} ${p.brand} ${p.barcode}'.toLowerCase();
@@ -183,34 +187,54 @@ class StockMovementViewModel extends ChangeNotifier {
     try {
       await switch (_type) {
         MovementType.stockIn => _repository.stockIn(
-            barcode: code,
-            locationId: location,
-            quantity: quantity,
-            userId: _userId,
-          ),
+          barcode: code,
+          locationId: location,
+          quantity: quantity,
+          userId: _userId,
+        ),
         MovementType.stockOut => _repository.stockOut(
-            barcode: code,
-            locationId: location,
-            quantity: quantity,
-            userId: _userId,
-          ),
+          barcode: code,
+          locationId: location,
+          quantity: quantity,
+          userId: _userId,
+        ),
         MovementType.adjustment => _repository.adjust(
-            barcode: code,
-            locationId: location,
-            delta: _increase ? quantity : -quantity,
-            userId: _userId,
-          ),
+          barcode: code,
+          locationId: location,
+          delta: _increase ? quantity : -quantity,
+          userId: _userId,
+        ),
         MovementType.transfer => _repository.transfer(
-            barcode: code,
-            fromLocationId: location,
-            toLocationId: _destinationId!,
-            quantity: quantity,
-            userId: _userId,
-          ),
+          barcode: code,
+          fromLocationId: location,
+          toLocationId: _destinationId!,
+          quantity: quantity,
+          userId: _userId,
+        ),
       };
       saved = true;
       _setMessage('${_type.label} of $quantity recorded.', isError: false);
       await _loadProductData();
+
+      final currentProduct = product;
+      if (currentProduct != null) {
+        if (_type == MovementType.transfer) {
+          await _notifications?.showIncomingTransferAlert(
+            productName: currentProduct.name,
+            quantity: quantity,
+            destinationName: locationName(_destinationId),
+          );
+        }
+        final totalStock = _stock.values.fold<int>(0, (sum, qty) => sum + qty);
+        if (removesStock && totalStock < currentProduct.lowStockThreshold) {
+          await _notifications?.showLowStockAlert(
+            barcode: currentProduct.barcode,
+            productName: currentProduct.name,
+            currentStock: totalStock,
+            threshold: currentProduct.lowStockThreshold,
+          );
+        }
+      }
     } on AppException catch (e) {
       _setMessage(e.message, isError: true);
     } catch (_) {
@@ -230,7 +254,7 @@ class StockMovementViewModel extends ChangeNotifier {
     if (quantityError != null) return quantityError;
     if (_type == MovementType.transfer) {
       final locationError =
-          Validators.validateTransferLocations(_locationId, _destinationId);
+      Validators.validateTransferLocations(_locationId, _destinationId);
       if (locationError != null) return locationError;
     }
     if (removesStock) {

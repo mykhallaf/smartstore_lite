@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/stock_movement_model.dart';
 import '../../data/repositories/movement_repository.dart';
+import '../../services/notification_service.dart';
 import '../../services/voice_service.dart';
 import '../../viewmodels/stock_movement_viewmodel.dart';
 import '../widgets/movement_tile.dart';
@@ -25,6 +26,7 @@ class StockMovementsScreen extends StatelessWidget {
         context.read<MovementRepository>(),
         userId: userId,
         initialBarcode: barcode,
+        notifications: Provider.of<NotificationService?>(context, listen: false),
       )..load(),
       child: const _MovementsView(),
     );
@@ -60,7 +62,7 @@ class _MovementsViewState extends State<_MovementsView> {
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     final saved =
-        await context.read<StockMovementViewModel>().submit(_quantity.text);
+    await context.read<StockMovementViewModel>().submit(_quantity.text);
     if (saved) _quantity.clear();
   }
 
@@ -111,40 +113,40 @@ class _MovementsViewState extends State<_MovementsView> {
         child: vm.isLoading
             ? const Center(child: CircularProgressIndicator())
             : LayoutBuilder(
-                builder: (context, constraints) {
-                  final padding = EdgeInsets.all(spacing.md);
-                  if (constraints.maxWidth >= _wideWidth) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: ListView(
-                            padding: padding,
-                            children: [_form(vm, spacing)],
-                          ),
-                        ),
-                        const VerticalDivider(width: 1),
-                        Expanded(
-                          flex: 3,
-                          child: ListView(
-                            padding: padding,
-                            children: _details(vm, spacing),
-                          ),
-                        ),
-                      ],
-                    );
-                  }
-                  return ListView(
-                    padding: padding,
-                    children: [
-                      _form(vm, spacing),
-                      SizedBox(height: spacing.lg),
-                      ..._details(vm, spacing),
-                    ],
-                  );
-                },
-              ),
+          builder: (context, constraints) {
+            final padding = EdgeInsets.all(spacing.md);
+            if (constraints.maxWidth >= _wideWidth) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: ListView(
+                      padding: padding,
+                      children: [_form(vm, spacing)],
+                    ),
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(
+                    flex: 3,
+                    child: ListView(
+                      padding: padding,
+                      children: _details(vm, spacing),
+                    ),
+                  ),
+                ],
+              );
+            }
+            return ListView(
+              padding: padding,
+              children: [
+                _form(vm, spacing),
+                SizedBox(height: spacing.lg),
+                ..._details(vm, spacing),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -337,9 +339,9 @@ class _MovementsViewState extends State<_MovementsView> {
   }
 
   static String _shortLabel(MovementType type) => switch (type) {
-        MovementType.stockIn => 'In',
-        MovementType.stockOut => 'Out',
-        MovementType.adjustment => 'Adjust',
-        MovementType.transfer => 'Transfer',
-      };
+    MovementType.stockIn => 'In',
+    MovementType.stockOut => 'Out',
+    MovementType.adjustment => 'Adjust',
+    MovementType.transfer => 'Transfer',
+  };
 }

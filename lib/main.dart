@@ -16,6 +16,7 @@ import 'data/repositories/report_repository.dart';
 import 'firebase_options.dart';
 import 'services/csv_export_service.dart';
 import 'services/notification_service.dart';
+import 'services/sync_service.dart';
 import 'services/voice_service.dart';
 import 'viewmodels/auth_viewmodel.dart';
 import 'viewmodels/settings_viewmodel.dart';
@@ -38,10 +39,20 @@ Future<void> main() async {
 
   final voiceService = VoiceService();
 
+  final firebaseReady = await _initFirebase();
   final authViewModel = AuthViewModel(
     dbHelper,
-    firebaseReady: await _initFirebase(),
+    firebaseReady: firebaseReady,
   );
+  SyncService? syncService;
+  if (firebaseReady) {
+    syncService = SyncService(
+      dbHelper,
+      FirestoreSyncGateway(),
+      notifications: notificationService,
+    )..start();
+  }
+
   AppRouter.init(authViewModel);
   // Not awaited: the router shows the splash screen until this completes.
   authViewModel.restoreSession();
@@ -66,6 +77,8 @@ Future<void> main() async {
           create: (_) => DashboardRepository(dbHelper),
         ),
         Provider<NotificationService>.value(value: notificationService),
+        if (syncService != null)
+          ChangeNotifierProvider<SyncService>.value(value: syncService),
         ChangeNotifierProvider<ThemeProvider>.value(value: themeProvider),
         ChangeNotifierProvider<VoiceService>.value(value: voiceService),
         ChangeNotifierProvider<AuthViewModel>.value(value: authViewModel),
