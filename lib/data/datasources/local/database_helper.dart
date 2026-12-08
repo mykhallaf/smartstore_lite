@@ -6,6 +6,7 @@ import '../../../core/errors/app_exceptions.dart';
 import '../../../core/utils/validators.dart';
 import '../../models/dashboard_summary.dart';
 import '../../models/location_model.dart';
+import '../../models/pending_change_model.dart';
 import '../../models/product_model.dart';
 import '../../models/stock_movement_model.dart';
 import '../../models/user_model.dart';
@@ -216,10 +217,10 @@ class DatabaseHelper {
   }
 
   Future<int> getStockForProductAtLocation(
-    String barcode,
-    String locationId, {
-    DatabaseExecutor? executor,
-  }) async {
+      String barcode,
+      String locationId, {
+        DatabaseExecutor? executor,
+      }) async {
     final db = executor ?? await database;
     final rows = await db.rawQuery('''
       SELECT COALESCE(SUM(
@@ -382,9 +383,9 @@ class DatabaseHelper {
   /// Movements of one product, newest first. The two rows of a transfer are
   /// merged into one entry that has both locations; its id is the group id.
   Future<List<StockMovement>> getMovementHistory(
-    String barcode, {
-    int limit = 100,
-  }) async {
+      String barcode, {
+        int limit = 100,
+      }) async {
     final db = await database;
     final rows = await db.rawQuery('''
       SELECT COALESCE(transfer_group_id, id) AS id, product_barcode, type,
@@ -411,7 +412,7 @@ class DatabaseHelper {
       final sourceId = switch (movement.type) {
         MovementType.stockOut => movement.fromLocationId,
         MovementType.adjustment when movement.quantity < 0 =>
-          movement.toLocationId,
+        movement.toLocationId,
         _ => null,
       };
       if (sourceId != null) {
@@ -421,7 +422,7 @@ class DatabaseHelper {
           executor: txn,
         );
         final error =
-            Validators.validateStockOut(movement.quantity.abs(), available);
+        Validators.validateStockOut(movement.quantity.abs(), available);
         if (error != null) {
           throw InsufficientStockException(error);
         }
@@ -547,5 +548,124 @@ class DatabaseHelper {
     );
     if (rows.isEmpty) return null;
     return rows.first['response_json'] as String;
+  }
+
+  Future<List<PendingChange>> getPendingChanges() async {
+    final db = await database;
+    final rows = await db.query(
+      'pending_changes',
+      orderBy: 'created_at ASC',
+    );
+    return rows.map(PendingChange.fromMap).toList();
+  }
+
+  Future<void> markPendingChangeSynced(PendingChange change) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete(
+        'pending_changes',
+        where: 'id = ?',
+        whereArgs: [change.id],
+      );
+      if (change.entityType == 'stock_movement') {
+        await txn.update(
+          'stock_movements',
+          {'sync_status': 'synced'},
+          where: 'id = ?',
+          whereArgs: [change.entityId],
+        );
+      }
+    });
+  }
+
+  Future<void> incrementPendingRetry(String changeId) async {
+    final db = await database;
+    await db.rawUpdate(
+      'UPDATE pending_changes SET retry_count = retry_count + 1 WHERE id = ?',
+      [changeId],
+    );
+  }
+
+  /// Conflict Strategy #2: Concurrent product edits resolve via Last-Write-Wins
+  /// using [Product.updatedAt]. Returns true if the remote edit was applied.
+  Future<bool> applyRemoteProduct(Product remote) async {
+    final local = await getProduct(remote.barcode);
+    if (local != null && local.updatedAt >= remote.updatedAt) {
+      return false;
+    }
+
+    final db = await database;
+    await db.rawInsert('''
+      INSERT INTO products (barcode, name, brand, category, image_url,
+        price, low_stock_threshold, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(barcode) DO UPDATE SET
+        name = excluded.name,
+        brand = excluded.brand,
+        category = excluded.category,
+        image_url = excluded.image_url,
+        price = excluded.price,
+        low_stock_threshold = excluded.low_stock_threshold,
+        updated_at = excluded.updated_at
+    ''', [
+      remote.barcode,
+      remote.name,
+      remote.brand,
+      remote.category,
+      remote.imageUrl,
+      remote.price,
+      remote.lowStockThreshold,
+      remote.updatedAt,
+    ]);
+    return true;
+  }
+
+  /// Conflict Strategies #1 & #3:
+  /// - Deduplicates movements by device-generated UUID.
+  /// - If applying an incoming movement would drive location stock below 0,
+  ///   inserts it with `needs_review = 1` and returns true so a manager is alerted.
+  Future<bool> applyRemoteMovement(StockMovement remote) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final existing = await txn.query(
+        'stock_movements',
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [remote.id],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) return false;
+
+      final String? sourceLocation = switch (remote.type) {
+        MovementType.stockOut => remote.fromLocationId,
+        MovementType.transfer when remote.fromLocationId != null =>
+        remote.fromLocationId,
+        MovementType.adjustment when remote.quantity < 0 => remote.toLocationId,
+        _ => null,
+      };
+
+      var causesNegativeStock = false;
+      if (sourceLocation != null) {
+        final available = await getStockForProductAtLocation(
+          remote.productBarcode,
+          sourceLocation,
+          executor: txn,
+        );
+        if (available - remote.quantity.abs() < 0) {
+          causesNegativeStock = true;
+        }
+      }
+
+      final row = remote.toMap()
+        ..['sync_status'] = causesNegativeStock ? 'conflict' : 'synced'
+        ..['needs_review'] = (causesNegativeStock || remote.needsReview) ? 1 : 0;
+
+      await txn.insert(
+        'stock_movements',
+        row,
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+      return causesNegativeStock;
+    });
   }
 }

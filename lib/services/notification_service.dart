@@ -7,7 +7,7 @@ class NotificationService {
   NotificationService._internal();
 
   final FlutterLocalNotificationsPlugin _plugin =
-      FlutterLocalNotificationsPlugin();
+  FlutterLocalNotificationsPlugin();
 
   bool _initialized = false;
 
@@ -117,6 +117,28 @@ class NotificationService {
       detailsMessage,
       details,
       payload: 'product:$productBarcode',
+    );
+  }
+
+  Future<void> showSyncCompletedAlert({required int syncedCount}) async {
+    if (syncedCount <= 0) return;
+    await initialize();
+    const details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'sync_status_channel',
+        'Sync Status',
+        channelDescription: 'Notifications when offline changes finish syncing',
+        importance: Importance.defaultImportance,
+        priority: Priority.defaultPriority,
+      ),
+    );
+
+    await _plugin.show(
+      9001,
+      'Sync Complete',
+      '$syncedCount offline change(s) synchronized with the cloud.',
+      details,
+      payload: 'dashboard',
     );
   }
 }
