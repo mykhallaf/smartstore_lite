@@ -367,6 +367,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           ),
                                         );
                                       },
+                                      onMessage: (message) =>
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                        SnackBar(content: Text(message)),
+                                      ),
                                     );
                                   }
                                 },

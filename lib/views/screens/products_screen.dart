@@ -70,12 +70,12 @@ class _ProductsViewState extends State<_ProductsView> {
         _searchController.text = command.query;
         vm.search(command.query);
       },
+      onMessage: (message) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      },
     );
-    // Still not listening: the microphone is unavailable or was refused.
-    if (mounted && !voice.isListening) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(voice.statusMessage)));
-    }
   }
 
   @override
