@@ -50,6 +50,7 @@ Future<void> main() async {
       dbHelper,
       FirestoreSyncGateway(),
       notifications: notificationService,
+      currentUserId: () => authViewModel.currentUser?.uid,
     )..start();
   }
 

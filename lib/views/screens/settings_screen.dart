@@ -256,6 +256,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           value: settingsVm.notificationsEnabled,
                           onChanged: settingsVm.setNotificationsEnabled,
                         ),
+                        SizedBox(height: context.spacing.sm),
+                        DropdownButtonFormField<String>(
+                          key: ValueKey(settingsVm.myLocationId),
+                          initialValue: settingsVm.myLocationId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'My Location',
+                            helperText:
+                                'Get an alert when stock is transferred here',
+                          ),
+                          items: [
+                            for (final l in settingsVm.locations)
+                              DropdownMenuItem(
+                                value: l.id,
+                                child: Text(l.name),
+                              ),
+                          ],
+                          onChanged: settingsVm.setMyLocation,
+                        ),
                         SizedBox(height: context.spacing.md),
                         Row(
                           children: [

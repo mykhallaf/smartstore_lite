@@ -11,6 +11,7 @@ import 'package:smartstore_lite/data/models/location_model.dart';
 import 'package:smartstore_lite/data/models/pending_change_model.dart';
 import 'package:smartstore_lite/data/models/product_model.dart';
 import 'package:smartstore_lite/data/models/stock_movement_model.dart';
+import 'package:smartstore_lite/services/notification_service.dart';
 import 'package:smartstore_lite/services/sync_service.dart';
 
 class MockHttpAdapter implements HttpClientAdapter {
@@ -93,6 +94,57 @@ class FakeSyncDb implements DatabaseHelper {
 
   @override
   Future<void> incrementPendingRetry(String changeId) async => retryCount++;
+
+  // Remote movements, for the incoming transfer alert.
+  final storedMovementIds = <String>{};
+  final userLocations = <String, String>{};
+
+  @override
+  Future<RemoteMovementResult> applyRemoteMovementResult(
+    StockMovement remote,
+  ) async =>
+      storedMovementIds.add(remote.id)
+          ? RemoteMovementResult.applied
+          : RemoteMovementResult.duplicate;
+
+  @override
+  Future<String?> getUserLocationId(String uid) async => userLocations[uid];
+
+  @override
+  Future<Product?> getProduct(String barcode) async => Product(
+        barcode: barcode,
+        name: 'Juhayna Milk',
+        brand: 'Juhayna',
+        category: 'Dairy',
+        imageUrl: '',
+        price: 35,
+        updatedAt: 0,
+      );
+
+  @override
+  Future<List<StoreLocation>> getAllLocations() async => const [
+        StoreLocation(id: 'loc_store_main', name: 'Main Store', type: 'store'),
+        StoreLocation(
+          id: 'loc_warehouse_1',
+          name: 'Central Warehouse',
+          type: 'warehouse',
+        ),
+      ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class FakeNotifications implements NotificationService {
+  final transferAlerts = <String>[];
+
+  @override
+  Future<void> showIncomingTransferAlert({
+    required String productName,
+    required int quantity,
+    required String destinationName,
+  }) async =>
+      transferAlerts.add('$quantity $productName -> $destinationName');
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -268,5 +320,77 @@ void main() {
           expect(db.pending, hasLength(1));
           expect(db.retryCount, 1);
         });
+  });
+
+  group('Incoming transfer alert', () {
+    final now = DateTime(2026, 12, 13, 12);
+    late FakeSyncDb db;
+    late FakeNotifications notifications;
+    late SyncService sync;
+
+    // The "in" leg of a transfer, as another device uploads it.
+    JsonMap inLeg({
+      String id = 'in-1',
+      String userId = 'other-user',
+      String to = 'loc_warehouse_1',
+      Duration age = const Duration(minutes: 5),
+    }) =>
+        StockMovement(
+          id: id,
+          productBarcode: '6223001361022',
+          type: MovementType.transfer,
+          toLocationId: to,
+          quantity: 4,
+          userId: userId,
+          timestamp: now.subtract(age).millisecondsSinceEpoch,
+          transferGroupId: 'group-1',
+        ).toMap();
+
+    setUp(() {
+      db = FakeSyncDb()..userLocations['me'] = 'loc_warehouse_1';
+      notifications = FakeNotifications();
+      sync = SyncService(
+        db,
+        FakeSyncGateway(),
+        notifications: notifications,
+        currentUserId: () => 'me',
+        now: () => now,
+      );
+    });
+
+    test("alerts when another user's transfer arrives at my location",
+        () async {
+      await sync.applyRemoteMovements([inLeg()]);
+      expect(notifications.transferAlerts,
+          ['4 Juhayna Milk -> Central Warehouse']);
+    });
+
+    test('alerts once, even when Firestore sends the movement again',
+        () async {
+      await sync.applyRemoteMovements([inLeg()]);
+      await sync.applyRemoteMovements([inLeg()]);
+      expect(notifications.transferAlerts, hasLength(1));
+    });
+
+    test('no alert for the out leg, another location, or my own transfer',
+        () async {
+      final outLeg = Map.of(inLeg(id: 'out-1'))
+        ..['to_location_id'] = null
+        ..['from_location_id'] = 'loc_store_main';
+      await sync.applyRemoteMovements([
+        outLeg,
+        inLeg(id: 'in-2', to: 'loc_store_main'),
+        inLeg(id: 'in-3', userId: 'me'),
+      ]);
+      expect(notifications.transferAlerts, isEmpty);
+    });
+
+    test('no alert for transfers older than a day or without my location set',
+        () async {
+      await sync.applyRemoteMovements([inLeg(age: const Duration(days: 2))]);
+      db.userLocations.clear();
+      await sync.applyRemoteMovements([inLeg(id: 'in-2')]);
+      expect(notifications.transferAlerts, isEmpty);
+    });
   });
 }
