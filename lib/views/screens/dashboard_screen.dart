@@ -35,6 +35,7 @@ class _DashboardView extends StatelessWidget {
 
   Future<void> _readLowStock(BuildContext context) async {
     final voice = context.read<VoiceService>();
+    if (voice.isSpeaking) return voice.stopSpeaking();
     final vm = context.read<DashboardViewModel>();
     await voice.speak(await vm.lowStockAnnouncement());
   }
@@ -84,8 +85,16 @@ class _DashboardView extends StatelessWidget {
             _overview(context, vm),
             OutlinedButton.icon(
               onPressed: () => _readLowStock(context),
-              icon: const Icon(Icons.volume_up_outlined),
-              label: const Text('Read low-stock list'),
+              icon: Icon(
+                context.watch<VoiceService>().isSpeaking
+                    ? Icons.stop_circle_outlined
+                    : Icons.volume_up_outlined,
+              ),
+              label: Text(
+                context.watch<VoiceService>().isSpeaking
+                    ? 'Stop reading'
+                    : 'Read low-stock list',
+              ),
             ),
             gap,
             Text('Menu', style: theme.textTheme.titleMedium),

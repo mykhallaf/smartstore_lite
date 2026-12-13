@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:smartstore_lite/core/config/app_config.dart';
 import 'package:smartstore_lite/data/datasources/local/database_helper.dart';
+import 'package:smartstore_lite/data/models/location_model.dart';
 import 'package:smartstore_lite/data/models/product_model.dart';
 import 'package:smartstore_lite/data/models/stock_movement_model.dart';
 import 'package:smartstore_lite/services/sync_service.dart';
@@ -57,6 +58,11 @@ void main() {
         );
 
         await db.upsertProductOffline(product);
+        await db.addLocationOffline(StoreLocation(
+          id: 'loc_test_$now',
+          name: 'Test Warehouse',
+          type: 'warehouse',
+        ));
         await db.recordMovement(StockMovement(
           id: 'in-$now',
           productBarcode: barcode,
@@ -84,8 +90,9 @@ void main() {
         );
 
         final synced = await sync.syncPendingChanges();
-        expect(synced, greaterThanOrEqualTo(4));
+        expect(synced, greaterThanOrEqualTo(5));
         expect(gateway.products.containsKey(barcode), isTrue);
+        expect(gateway.locations['loc_test_$now']?['name'], 'Test Warehouse');
         expect(await db.getPendingChanges(), isEmpty);
 
         final flagged = await db.applyRemoteMovement(StockMovement(

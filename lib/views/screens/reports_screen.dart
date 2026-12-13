@@ -52,11 +52,9 @@ class _ReportsView extends StatelessWidget {
         messenger.showSnackBar(SnackBar(content: Text(reply)));
         await voice.speak(reply);
       },
+      onMessage: (message) =>
+          messenger.showSnackBar(SnackBar(content: Text(message))),
     );
-    // Still not listening: the microphone is unavailable or was refused.
-    if (!voice.isListening && voice.statusMessage != 'Ready') {
-      messenger.showSnackBar(SnackBar(content: Text(voice.statusMessage)));
-    }
   }
 
   Future<void> _pickRange(BuildContext context) async {

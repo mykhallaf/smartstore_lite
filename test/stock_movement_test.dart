@@ -104,6 +104,7 @@ class FakeVoice extends VoiceService {
   @override
   Future<void> startListening({
     required void Function(VoiceCommandResult result) onCommandParsed,
+    void Function(String message)? onMessage,
   }) async =>
       onCommandParsed(parseCommand(phrase));
 

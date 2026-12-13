@@ -84,11 +84,10 @@ class _MovementsViewState extends State<_MovementsView> {
         await vm.selectProduct(found.barcode);
         if (command.action == 'count') await voice.speak(vm.stockSentence());
       },
+      onMessage: (message) {
+        if (mounted) _snack(message);
+      },
     );
-    // Still not listening: the microphone is unavailable or was refused.
-    if (mounted && !voice.isListening && voice.statusMessage != 'Ready') {
-      _snack(voice.statusMessage);
-    }
   }
 
   @override
