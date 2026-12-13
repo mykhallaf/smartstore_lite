@@ -64,10 +64,16 @@ class FirestoreSyncGateway implements RemoteSyncGateway {
 }
 
 class SyncService extends ChangeNotifier {
+  /// Older incoming transfers are stored silently, so a fresh install or a
+  /// long time offline doesn't fire an alert for every past transfer.
+  static const incomingTransferWindow = Duration(hours: 24);
+
   final DatabaseHelper _dbHelper;
   final RemoteSyncGateway _gateway;
   final NotificationService? _notifications;
   final Connectivity _connectivity;
+  final String? Function() _currentUserId;
+  final DateTime Function() _now;
 
   StreamSubscription<List<ConnectivityResult>>? _connSub;
   StreamSubscription<List<JsonMap>>? _productsSub;
@@ -82,8 +88,12 @@ class SyncService extends ChangeNotifier {
       this._gateway, {
         NotificationService? notifications,
         Connectivity? connectivity,
+        String? Function()? currentUserId,
+        DateTime Function()? now,
       })  : _notifications = notifications,
-        _connectivity = connectivity ?? Connectivity();
+        _connectivity = connectivity ?? Connectivity(),
+        _currentUserId = currentUserId ?? (() => null),
+        _now = now ?? DateTime.now;
 
   void start() {
     _connSub = _connectivity.onConnectivityChanged.listen((results) {
@@ -112,25 +122,64 @@ class SyncService extends ChangeNotifier {
       }
     }, onError: (e) => debugPrint('Location sync stream error: $e'));
 
-    _movementsSub = _gateway.watchMovements().listen((docs) async {
-      for (final raw in docs) {
-        try {
-          final movement = StockMovement.fromMap(raw);
-          final hasConflict = await _dbHelper.applyRemoteMovement(movement);
-          if (hasConflict) {
-            await _notifications?.showSyncConflictAlert(
-              productBarcode: movement.productBarcode,
-              detailsMessage:
-              'Synced movement for ${movement.productBarcode} resulted in negative stock. Manager review required.',
-            );
-          }
-        } catch (e) {
-          debugPrint('Skipped malformed remote movement: $e');
-        }
-      }
-    }, onError: (e) => debugPrint('Movement sync stream error: $e'));
+    _movementsSub = _gateway.watchMovements().listen(
+      applyRemoteMovements,
+      onError: (e) => debugPrint('Movement sync stream error: $e'),
+    );
 
     syncPendingChanges();
+  }
+
+  /// Stores movements received from Firestore and raises the alerts they
+  /// call for. Movements already stored are skipped without any alert.
+  Future<void> applyRemoteMovements(List<JsonMap> docs) async {
+    for (final raw in docs) {
+      try {
+        final movement = StockMovement.fromMap(raw);
+        final result = await _dbHelper.applyRemoteMovementResult(movement);
+        if (result == RemoteMovementResult.duplicate) continue;
+
+        if (result == RemoteMovementResult.flagged) {
+          await _notifications?.showSyncConflictAlert(
+            productBarcode: movement.productBarcode,
+            detailsMessage:
+            'Synced movement for ${movement.productBarcode} resulted in negative stock. Manager review required.',
+          );
+        }
+        await _alertIfIncomingTransfer(movement);
+      } catch (e) {
+        debugPrint('Skipped malformed remote movement: $e');
+      }
+    }
+  }
+
+  /// Alerts when another user's transfer arrives at this user's location.
+  /// Only the "in" leg of a transfer has a destination, so each transfer
+  /// alerts once.
+  Future<void> _alertIfIncomingTransfer(StockMovement movement) async {
+    final destination = movement.toLocationId;
+    if (_notifications == null ||
+        movement.type != MovementType.transfer ||
+        destination == null) {
+      return;
+    }
+
+    final uid = _currentUserId();
+    if (uid == null || movement.userId == uid) return;
+
+    final age = _now().millisecondsSinceEpoch - movement.timestamp;
+    if (age > incomingTransferWindow.inMilliseconds) return;
+
+    if (await _dbHelper.getUserLocationId(uid) != destination) return;
+
+    final product = await _dbHelper.getProduct(movement.productBarcode);
+    final locations = await _dbHelper.getAllLocations();
+    final location = locations.where((l) => l.id == destination).firstOrNull;
+    await _notifications.showIncomingTransferAlert(
+      productName: product?.name ?? movement.productBarcode,
+      quantity: movement.quantity,
+      destinationName: location?.name ?? destination,
+    );
   }
 
   Future<int> syncPendingChanges() async {

@@ -19,6 +19,7 @@ class SettingsViewModel extends ChangeNotifier {
   int _defaultLowStockThreshold = 5;
   String _languageCode = 'en';
   bool _notificationsEnabled = true;
+  String? _myLocationId;
   bool _isLoading = false;
 
   SettingsViewModel(this._dbHelper, this._auth);
@@ -32,6 +33,11 @@ class SettingsViewModel extends ChangeNotifier {
   bool get notificationsEnabled => _notificationsEnabled;
   bool get isLoading => _isLoading;
 
+  /// Where the signed-in user works; transfers arriving there raise an alert.
+  /// Null when unset or when that location no longer exists.
+  String? get myLocationId =>
+      _locations.any((l) => l.id == _myLocationId) ? _myLocationId : null;
+
   Future<void> loadSettings() async {
     _isLoading = true;
     notifyListeners();
@@ -42,9 +48,19 @@ class SettingsViewModel extends ChangeNotifier {
     _notificationsEnabled = prefs.getBool(_notificationsEnabledKey) ?? true;
 
     _locations = await _dbHelper.getAllLocations();
+    final uid = _auth.currentUser?.uid;
+    _myLocationId = uid == null ? null : await _dbHelper.getUserLocationId(uid);
 
     _isLoading = false;
     notifyListeners();
+  }
+
+  Future<void> setMyLocation(String? locationId) async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return;
+    _myLocationId = locationId;
+    notifyListeners();
+    await _dbHelper.setUserLocationId(uid, locationId);
   }
 
   Future<void> setDefaultLowStockThreshold(int value) async {

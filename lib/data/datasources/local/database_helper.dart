@@ -192,6 +192,29 @@ class DatabaseHelper {
     return rows.isEmpty ? null : AppUser.fromMap(rows.first);
   }
 
+  /// The location the user works at, used for incoming transfer alerts.
+  Future<String?> getUserLocationId(String uid) async {
+    final db = await database;
+    final rows = await db.query(
+      'users',
+      columns: ['default_location_id'],
+      where: 'uid = ?',
+      whereArgs: [uid],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['default_location_id'] as String?;
+  }
+
+  Future<void> setUserLocationId(String uid, String? locationId) async {
+    final db = await database;
+    await db.update(
+      'users',
+      {'default_location_id': locationId},
+      where: 'uid = ?',
+      whereArgs: [uid],
+    );
+  }
+
   Future<List<StoreLocation>> getAllLocations() async {
     final db = await database;
     final rows = await db.query('locations', orderBy: 'name ASC');
@@ -649,7 +672,14 @@ class DatabaseHelper {
   /// - Deduplicates movements by device-generated UUID.
   /// - If applying an incoming movement would drive location stock below 0,
   ///   inserts it with `needs_review = 1` and returns true so a manager is alerted.
-  Future<bool> applyRemoteMovement(StockMovement remote) async {
+  Future<bool> applyRemoteMovement(StockMovement remote) async =>
+      await applyRemoteMovementResult(remote) == RemoteMovementResult.flagged;
+
+  /// Like [applyRemoteMovement], but also tells a new movement apart from a
+  /// duplicate, so callers only react to movements they had not seen.
+  Future<RemoteMovementResult> applyRemoteMovementResult(
+    StockMovement remote,
+  ) async {
     final db = await database;
     return db.transaction((txn) async {
       final existing = await txn.query(
@@ -659,7 +689,7 @@ class DatabaseHelper {
         whereArgs: [remote.id],
         limit: 1,
       );
-      if (existing.isNotEmpty) return false;
+      if (existing.isNotEmpty) return RemoteMovementResult.duplicate;
 
       final String? sourceLocation = switch (remote.type) {
         MovementType.stockOut => remote.fromLocationId,
@@ -690,7 +720,21 @@ class DatabaseHelper {
         row,
         conflictAlgorithm: ConflictAlgorithm.ignore,
       );
-      return causesNegativeStock;
+      return causesNegativeStock
+          ? RemoteMovementResult.flagged
+          : RemoteMovementResult.applied;
     });
   }
+}
+
+/// What happened to a movement received from another device.
+enum RemoteMovementResult {
+  /// Already stored; nothing changed.
+  duplicate,
+
+  /// Stored normally.
+  applied,
+
+  /// Stored, but it made stock negative and needs a manager's review.
+  flagged,
 }

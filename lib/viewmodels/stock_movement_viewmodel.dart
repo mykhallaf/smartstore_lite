@@ -218,13 +218,8 @@ class StockMovementViewModel extends ChangeNotifier {
 
       final currentProduct = product;
       if (currentProduct != null) {
-        if (_type == MovementType.transfer) {
-          await _notifications?.showIncomingTransferAlert(
-            productName: currentProduct.name,
-            quantity: quantity,
-            destinationName: locationName(_destinationId),
-          );
-        }
+        // The incoming transfer alert is raised by SyncService on the
+        // receiving user's device, not here on the sender's.
         final totalStock = _stock.values.fold<int>(0, (sum, qty) => sum + qty);
         if (removesStock && totalStock < currentProduct.lowStockThreshold) {
           await _notifications?.showLowStockAlert(
