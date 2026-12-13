@@ -198,6 +198,8 @@ class DatabaseHelper {
     return rows.map((r) => StoreLocation.fromMap(r)).toList();
   }
 
+  /// Saves a location without queueing it for upload. Used for locations
+  /// that came from Firestore, so they are not pushed straight back.
   Future<void> insertLocation(StoreLocation location) async {
     final db = await database;
     await db.insert(
@@ -205,6 +207,29 @@ class DatabaseHelper {
       location.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  /// Saves a location created on this device and queues it for upload,
+  /// in one transaction so it is never saved without being queued.
+  Future<void> addLocationOffline(StoreLocation location) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.insert(
+        'locations',
+        location.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+      await txn.insert('pending_changes', {
+        'id': _uuid.v4(),
+        'entity_type': 'location',
+        'entity_id': location.id,
+        'operation': 'upsert',
+        'payload_json': jsonEncode(location.toMap()),
+        'created_at': DateTime.now().millisecondsSinceEpoch,
+        'retry_count': 0,
+      });
+    });
   }
 
   Future<void> deleteLocation(String locationId) async {

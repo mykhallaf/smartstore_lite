@@ -7,6 +7,7 @@ import 'package:smartstore_lite/core/errors/app_exceptions.dart';
 import 'package:smartstore_lite/data/datasources/local/database_helper.dart';
 import 'package:smartstore_lite/data/datasources/remote/dio_client.dart';
 import 'package:smartstore_lite/data/datasources/remote/open_food_facts_service.dart';
+import 'package:smartstore_lite/data/models/location_model.dart';
 import 'package:smartstore_lite/data/models/pending_change_model.dart';
 import 'package:smartstore_lite/data/models/product_model.dart';
 import 'package:smartstore_lite/data/models/stock_movement_model.dart';
@@ -221,6 +222,31 @@ void main() {
           expect(gateway.pushedProducts.single['barcode'], '6223001361022');
           expect(gateway.pushedMovements.single['id'], 'mov-uuid-1');
         });
+
+    test('uploads a queued location change', () async {
+      final db = FakeSyncDb();
+      final gateway = FakeSyncGateway();
+      const location = StoreLocation(
+        id: 'loc_new',
+        name: 'Second Warehouse',
+        type: 'warehouse',
+      );
+      db.pending.add(PendingChange(
+        id: 'c1',
+        entityType: 'location',
+        entityId: location.id,
+        operation: 'upsert',
+        payloadJson: jsonEncode(location.toMap()),
+        createdAt: 1000,
+      ));
+
+      final count = await SyncService(db, gateway).syncPendingChanges();
+
+      expect(count, 1);
+      expect(db.pending, isEmpty);
+      expect(gateway.pushedLocations.single['id'], 'loc_new');
+      expect(gateway.pushedLocations.single['name'], 'Second Warehouse');
+    });
 
     test('retains pending changes and increments retry_count when offline',
             () async {

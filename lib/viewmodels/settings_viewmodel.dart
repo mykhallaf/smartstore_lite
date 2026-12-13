@@ -82,7 +82,7 @@ class SettingsViewModel extends ChangeNotifier {
       type: type,
       address: address.trim(),
     );
-    await _dbHelper.insertLocation(location);
+    await _dbHelper.addLocationOffline(location);
     _locations = await _dbHelper.getAllLocations();
     notifyListeners();
   }
