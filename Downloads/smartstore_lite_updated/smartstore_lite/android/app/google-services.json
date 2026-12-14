@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "601377308634",
+    "project_id": "smartstorelite",
+    "storage_bucket": "smartstorelite.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:601377308634:android:7bc5266b900671a7ab0ae3",
+        "android_client_info": {
+          "package_name": "com.company.smartstorelite"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAxl3w_EutbcQBTKuJD9yXobjO90BVsyLs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:601377308634:android:a4fc9569a37e02cbab0ae3",
+        "android_client_info": {
+          "package_name": "com.example.smartstore_lite"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAxl3w_EutbcQBTKuJD9yXobjO90BVsyLs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
