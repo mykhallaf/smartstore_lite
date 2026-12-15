@@ -116,6 +116,16 @@ class SyncService extends ChangeNotifier {
   final Connectivity _connectivity;
   final AppUser? Function()? _currentUserProvider;
 
+  /// Emits true when a Firebase user is signed in and false when not.
+  /// Firestore rules require a signed-in user, and a listener that fails with
+  /// PERMISSION_DENIED never recovers on its own. When this is given, the
+  /// listeners (and uploads) only run while it says true, and are started
+  /// again on every sign-in. When it is null the service behaves as before
+  /// and treats the user as always signed in.
+  final Stream<bool>? _signedInChanges;
+  StreamSubscription<bool>? _authSub;
+  bool _signedIn;
+
   StreamSubscription<List<ConnectivityResult>>? _connSub;
   StreamSubscription<List<JsonMap>>? _productsSub;
   StreamSubscription<List<JsonMap>>? _locationsSub;
@@ -130,9 +140,12 @@ class SyncService extends ChangeNotifier {
         NotificationService? notifications,
         Connectivity? connectivity,
         AppUser? Function()? currentUserProvider,
+        Stream<bool>? signedInChanges,
       })  : _notifications = notifications,
         _connectivity = connectivity ?? Connectivity(),
-        _currentUserProvider = currentUserProvider;
+        _currentUserProvider = currentUserProvider,
+        _signedInChanges = signedInChanges,
+        _signedIn = signedInChanges == null;
 
   /// Downloads are applied one batch at a time, in the order they arrive.
   /// The three streams are independent and each batch awaits the database,
@@ -164,7 +177,7 @@ class SyncService extends ChangeNotifier {
 
   void start() {
     _uploadTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (_isSyncing) return;
+      if (_isSyncing || !_signedIn) return;
       unawaited(syncPendingChanges().then<void>(
         (_) {},
         onError: (Object e) => debugPrint('Periodic upload failed: $e'),
@@ -172,10 +185,34 @@ class SyncService extends ChangeNotifier {
     });
 
     _connSub = _connectivity.onConnectivityChanged.listen((results) {
-      if (results.any((r) => r != ConnectivityResult.none)) {
+      if (_signedIn && results.any((r) => r != ConnectivityResult.none)) {
         syncPendingChanges();
       }
     });
+
+    final changes = _signedInChanges;
+    if (changes == null) {
+      _startListeners();
+      syncPendingChanges();
+      return;
+    }
+
+    _authSub = changes.listen((signedIn) {
+      if (signedIn == _signedIn && _productsSub != null) return;
+      _signedIn = signedIn;
+      if (signedIn) {
+        _startListeners();
+        unawaited(syncPendingChanges());
+      } else {
+        _stopListeners();
+      }
+    });
+  }
+
+  /// Starts the three Firestore listeners. Safe to call again: any old
+  /// listener is cancelled first, so a dead one is replaced.
+  void _startListeners() {
+    _stopListeners();
 
     _productsSub = _gateway.watchProducts().listen(
       (docs) => unawaited(_enqueue(() => applyRemoteProducts(docs))),
@@ -200,8 +237,17 @@ class SyncService extends ChangeNotifier {
       },
       onError: (e) => debugPrint('Movement sync stream error: $e'),
     );
+  }
 
-    syncPendingChanges();
+  void _stopListeners() {
+    _productsSub?.cancel();
+    _locationsSub?.cancel();
+    _movementsSub?.cancel();
+    _productsSub = null;
+    _locationsSub = null;
+    _movementsSub = null;
+    // The next sign-in starts with a historical snapshot again.
+    _hasReceivedInitialMovementSnapshot = false;
   }
 
   /// Applies downloaded products (Last-Write-Wins), then retries movements
@@ -453,7 +499,8 @@ class SyncService extends ChangeNotifier {
   }
 
   Future<int> syncPendingChanges() async {
-    if (_isSyncing) return 0;
+    // Uploads need a signed-in user too; failing here would also burn retries.
+    if (_isSyncing || !_signedIn) return 0;
     _isSyncing = true;
     notifyListeners();
 
@@ -507,9 +554,8 @@ class SyncService extends ChangeNotifier {
   void dispose() {
     _uploadTimer?.cancel();
     _connSub?.cancel();
-    _productsSub?.cancel();
-    _locationsSub?.cancel();
-    _movementsSub?.cancel();
+    _authSub?.cancel();
+    _stopListeners();
     super.dispose();
   }
 }
