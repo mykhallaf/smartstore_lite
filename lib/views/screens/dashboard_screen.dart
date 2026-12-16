@@ -7,6 +7,7 @@ import '../../data/repositories/dashboard_repository.dart';
 import '../../services/voice_service.dart';
 import '../../viewmodels/auth_viewmodel.dart';
 import '../../viewmodels/dashboard_viewmodel.dart';
+import '../widgets/motion.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
@@ -66,32 +67,56 @@ class _DashboardView extends StatelessWidget {
           padding: EdgeInsets.all(spacing.md),
           children: [
             if (user != null) ...[
-              Text(
-                strings.hello(user.name.isEmpty ? user.email : user.name),
-                style: theme.textTheme.headlineSmall,
+              FadeSlideIn(
+                child: Text(
+                  strings.hello(user.name.isEmpty ? user.email : user.name),
+                  style: theme.textTheme.headlineSmall,
+                ),
               ),
-              Text(
-                auth.isOfflineSession
-                    ? '${user.role.label} • Offline session'
-                    : user.role.label,
-                style: theme.textTheme.bodyMedium,
+              FadeSlideIn(
+                index: 1,
+                child: Text(
+                  auth.isOfflineSession
+                      ? '${user.role.label} • Offline session'
+                      : user.role.label,
+                  style: theme.textTheme.bodyMedium,
+                ),
               ),
               gap,
             ],
             if (vm.isLoading) const LinearProgressIndicator(),
             if (vm.errorMessage != null) Text(vm.errorMessage!),
-            _syncBanner(context, vm, theme.colorScheme),
-            gap,
-            Text(strings.overview, style: theme.textTheme.titleMedium),
-            _overview(context, vm),
-            OutlinedButton.icon(
-              onPressed: () => _readLowStock(context),
-              icon: const Icon(Icons.volume_up_outlined),
-              label: Text(strings.readLowStock),
+            FadeSlideIn(
+              index: 2,
+              child: _syncBanner(context, vm, theme.colorScheme),
             ),
             gap,
-            Text(strings.menu, style: theme.textTheme.titleMedium),
-            _menu(context, auth.isManager),
+            FadeSlideIn(
+              index: 3,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(strings.overview, style: theme.textTheme.titleMedium),
+                  _overview(context, vm),
+                  OutlinedButton.icon(
+                    onPressed: () => _readLowStock(context),
+                    icon: const Icon(Icons.volume_up_outlined),
+                    label: Text(strings.readLowStock),
+                  ),
+                ],
+              ),
+            ),
+            gap,
+            FadeSlideIn(
+              index: 4,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(strings.menu, style: theme.textTheme.titleMedium),
+                  _menu(context, auth.isManager),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -108,7 +133,18 @@ class _DashboardView extends StatelessWidget {
           ? colors.secondaryContainer
           : colors.surfaceContainerHighest,
       child: ListTile(
-        leading: Icon(vm.isOnline ? Icons.cloud_queue : Icons.cloud_off),
+        // The cloud icon turns over when the connection comes or goes.
+        leading: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 300),
+          transitionBuilder: (child, animation) => RotationTransition(
+            turns: Tween(begin: 0.75, end: 1.0).animate(animation),
+            child: FadeTransition(opacity: animation, child: child),
+          ),
+          child: Icon(
+            vm.isOnline ? Icons.cloud_queue : Icons.cloud_off,
+            key: ValueKey(vm.isOnline),
+          ),
+        ),
         title: Text(AppStrings.of(context).syncStatus),
         subtitle: Text(vm.syncStatus),
       ),
@@ -125,21 +161,22 @@ class _DashboardView extends StatelessWidget {
     final value = _stat(
       context,
       label: strings.totalStockValue,
-      value: summary?.stockValue.toStringAsFixed(2),
+      value: summary?.stockValue,
+      fractionDigits: 2,
     );
     final counts = [
       // Only stands out when there is something to restock.
       _stat(
         context,
         label: strings.lowStockProducts,
-        value: summary?.lowStockCount.toString(),
+        value: summary?.lowStockCount,
         color: hasLowStock ? colors.errorContainer : null,
         onColor: hasLowStock ? colors.onErrorContainer : null,
       ),
       _stat(
         context,
         label: strings.todaysMovements,
-        value: summary?.todayMovements.toString(),
+        value: summary?.todayMovements,
       ),
     ];
 
@@ -194,11 +231,13 @@ class _DashboardView extends StatelessWidget {
     );
   }
 
-  /// A large number under its label. [value] is null until the totals load.
+  /// A large number under its label, counting up when it loads. [value] is
+  /// null until the totals load.
   Widget _stat(
     BuildContext context, {
     required String label,
-    required String? value,
+    required num? value,
+    int fractionDigits = 0,
     Color? color,
     Color? onColor,
   }) {
@@ -219,8 +258,9 @@ class _DashboardView extends StatelessWidget {
             // Shrinks a long amount instead of wrapping it.
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(
-                value ?? '–',
+              child: AnimatedCount(
+                value: value,
+                fractionDigits: fractionDigits,
                 style: theme.textTheme.headlineMedium?.copyWith(color: onColor),
               ),
             ),
@@ -238,22 +278,24 @@ class _DashboardView extends StatelessWidget {
   ) {
     final theme = Theme.of(context);
     final spacing = theme.extension<AppSpacing>()!;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _open(context, route),
-        child: Padding(
-          padding: EdgeInsets.all(spacing.md),
-          child: Column(
-            children: [
-              CircleAvatar(
-                backgroundColor: theme.colorScheme.primaryContainer,
-                foregroundColor: theme.colorScheme.onPrimaryContainer,
-                child: Icon(icon),
-              ),
-              SizedBox(height: spacing.sm),
-              Text(title, textAlign: TextAlign.center),
-            ],
+    return PressableScale(
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _open(context, route),
+          child: Padding(
+            padding: EdgeInsets.all(spacing.md),
+            child: Column(
+              children: [
+                CircleAvatar(
+                  backgroundColor: theme.colorScheme.primaryContainer,
+                  foregroundColor: theme.colorScheme.onPrimaryContainer,
+                  child: Icon(icon),
+                ),
+                SizedBox(height: spacing.sm),
+                Text(title, textAlign: TextAlign.center),
+              ],
+            ),
           ),
         ),
       ),
