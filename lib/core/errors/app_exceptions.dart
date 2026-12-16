@@ -45,3 +45,11 @@ class InsufficientStockException extends AppException {
     super.message = 'Stock out quantity cannot exceed available stock.',
   ]) : super(code: 'INSUFFICIENT_STOCK');
 }
+
+/// The API answered HTTP 429: too many requests. Waiting a moment helps.
+class RateLimitException extends AppException {
+  const RateLimitException([
+    super.message =
+        'The product service is busy. Please wait a moment and try again.',
+  ]) : super(code: 'RATE_LIMITED');
+}

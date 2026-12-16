@@ -1,0 +1,61 @@
+rules_version = '2';
+
+// SmartStore Lite - Cloud Firestore security rules (free Spark plan, no
+// Cloud Functions). Deploy with: firebase deploy --only firestore:rules
+//
+// Roles live in users/{uid}.role ("manager" or "staff"). The app also checks
+// the role in its view-models; these rules are the server-side second line.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isManager() {
+      return signedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid))
+          .data.role == 'manager';
+    }
+
+    // Profiles: each user creates and edits only their own. The role can be
+    // chosen at registration but can never be changed afterwards.
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isManager());
+      allow create: if signedIn() && request.auth.uid == uid &&
+        request.resource.data.role in ['manager', 'staff'];
+      allow update: if signedIn() && request.auth.uid == uid &&
+        request.resource.data.role == resource.data.role;
+      allow delete: if false;
+    }
+
+    // Products: any signed-in user may add or edit (Staff add products).
+    // Products are never deleted.
+    match /products/{barcode} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() &&
+        request.resource.data.updated_at is number &&
+        request.resource.data.price is number &&
+        request.resource.data.price > 0;
+      allow delete: if false;
+    }
+
+    // Locations: managers only may add, edit or delete.
+    match /locations/{id} {
+      allow read: if signedIn();
+      allow create, update, delete: if isManager();
+    }
+
+    // The stock ledger is append-only. A movement can be created once, by the
+    // user it names. Uploading the same movement again (same id, same data)
+    // is allowed, so a retry after a lost connection is harmless.
+    match /stock_movements/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() &&
+        request.resource.data.user_id == request.auth.uid &&
+        request.resource.data.quantity is int;
+      allow update: if signedIn() && request.resource.data == resource.data;
+      allow delete: if false;
+    }
+  }
+}

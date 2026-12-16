@@ -4,11 +4,22 @@ import 'package:flutter/foundation.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/errors/app_exceptions.dart';
 
+/// The one configured Dio client of the app.
+///
+/// Base URL, timeouts and default headers come from [AppConfig], which is
+/// filled from `--dart-define` values. Interceptor order matters:
+///
+/// 1. [LogInterceptor]        - dev builds only, so it sees every attempt.
+/// 2. [HeaderInterceptor]     - adds the custom User-Agent.
+/// 3. [RetryInterceptor]      - retries timeouts and 5xx with backoff.
+/// 4. [ErrorMappingInterceptor] - turns whatever is left into [AppException]s.
 class DioClient {
   late final Dio dio;
   final AppConfig config;
 
-  DioClient(this.config) {
+  /// [retryDelay] decides how long to wait before retry number `attempt`
+  /// (1, 2, ...). Tests pass a zero delay so they do not sleep.
+  DioClient(this.config, {Duration Function(int attempt)? retryDelay}) {
     dio = Dio(
       BaseOptions(
         baseUrl: config.openFoodFactsBaseUrl,
@@ -19,23 +30,24 @@ class DioClient {
     );
 
     dio.interceptors.addAll([
-      _HeaderInterceptor(config.userAgent),
-      _RetryInterceptor(dio),
-      _ErrorMappingInterceptor(),
       if (config.isDev)
         LogInterceptor(
           requestBody: true,
           responseBody: true,
           logPrint: (obj) => debugPrint(obj.toString()),
         ),
+      HeaderInterceptor(config.userAgent),
+      RetryInterceptor(dio, retryDelay: retryDelay),
+      ErrorMappingInterceptor(),
     ]);
   }
 }
 
-class _HeaderInterceptor extends Interceptor {
+/// Adds the User-Agent that Open Food Facts asks every application to send.
+class HeaderInterceptor extends Interceptor {
   final String userAgent;
 
-  _HeaderInterceptor(this.userAgent);
+  HeaderInterceptor(this.userAgent);
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
@@ -44,11 +56,30 @@ class _HeaderInterceptor extends Interceptor {
   }
 }
 
-class _RetryInterceptor extends Interceptor {
+/// Retries a failed GET after a timeout or a 5xx answer, waiting longer each
+/// time (exponential backoff: 500 ms, 1 s, ...). 4xx answers are never
+/// retried: asking again cannot fix them.
+class RetryInterceptor extends Interceptor {
   final Dio dio;
+  final Duration Function(int attempt) _delayFor;
+
   static const int maxRetries = 2;
 
-  _RetryInterceptor(this.dio);
+  RetryInterceptor(this.dio, {Duration Function(int attempt)? retryDelay})
+      : _delayFor = retryDelay ?? defaultDelay;
+
+  /// 500 ms for the first retry, 1 s for the second.
+  static Duration defaultDelay(int attempt) =>
+      Duration(milliseconds: 500 * (1 << (attempt - 1)));
+
+  /// True for the failures a second try can fix.
+  static bool isRetryable(DioException err) {
+    final status = err.response?.statusCode;
+    return err.type == DioExceptionType.connectionTimeout ||
+        err.type == DioExceptionType.sendTimeout ||
+        err.type == DioExceptionType.receiveTimeout ||
+        (status != null && status >= 500);
+  }
 
   @override
   Future<void> onError(
@@ -56,17 +87,16 @@ class _RetryInterceptor extends Interceptor {
     ErrorInterceptorHandler handler,
   ) async {
     final attempt = (err.requestOptions.extra['retry_attempt'] as int?) ?? 0;
-    final shouldRetry = err.type == DioExceptionType.connectionTimeout ||
-        err.type == DioExceptionType.receiveTimeout ||
-        (err.response?.statusCode != null && err.response!.statusCode! >= 500);
 
-    if (shouldRetry && attempt < maxRetries) {
+    if (err.requestOptions.method == 'GET' &&
+        isRetryable(err) &&
+        attempt < maxRetries) {
       final nextAttempt = attempt + 1;
       err.requestOptions.extra['retry_attempt'] = nextAttempt;
-      await Future<void>.delayed(Duration(milliseconds: 500 * nextAttempt));
+      await Future<void>.delayed(_delayFor(nextAttempt));
 
       try {
-        final response = await dio.fetch(err.requestOptions);
+        final response = await dio.fetch<dynamic>(err.requestOptions);
         return handler.resolve(response);
       } on DioException catch (retryError) {
         return handler.next(retryError);
@@ -77,7 +107,9 @@ class _RetryInterceptor extends Interceptor {
   }
 }
 
-class _ErrorMappingInterceptor extends Interceptor {
+/// Converts Dio errors and Open Food Facts' own "status: 0" answer into the
+/// app's [AppException] types, each with a message the user can read.
+class ErrorMappingInterceptor extends Interceptor {
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
     final data = response.data;
@@ -106,6 +138,7 @@ class _ErrorMappingInterceptor extends Interceptor {
 
     if (err.type == DioExceptionType.connectionError ||
         err.type == DioExceptionType.connectionTimeout ||
+        err.type == DioExceptionType.sendTimeout ||
         err.type == DioExceptionType.receiveTimeout) {
       mapped = const NetworkException();
     } else if (statusCode == 404) {
@@ -114,11 +147,19 @@ class _ErrorMappingInterceptor extends Interceptor {
           ? pathSegments.last.replaceAll('.json', '')
           : '';
       mapped = ProductNotFoundException(barcode);
+    } else if (statusCode == 429) {
+      mapped = const RateLimitException();
     } else if (statusCode != null && statusCode >= 500) {
       mapped = const ApiServerException();
-    } else {
+    } else if (statusCode != null && statusCode >= 400) {
       mapped = AppException(
-        err.message ?? 'Unexpected network error occurred.',
+        'The product service could not handle this request (error $statusCode).',
+        code: 'HTTP_$statusCode',
+      );
+    } else {
+      mapped = const AppException(
+        'Something went wrong while contacting the product service.',
+        code: 'UNKNOWN_NETWORK_ERROR',
       );
     }
 

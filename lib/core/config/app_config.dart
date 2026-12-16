@@ -19,41 +19,61 @@ class AppConfig {
 
   bool get isDev => environment == 'dev';
 
+  /// Settings for one environment ("dev" or "prod"). Anything left null takes
+  /// that environment's default: dev waits longer for the API (debugging,
+  /// slow emulator networks), prod fails fast so the offline fallback starts
+  /// sooner. Unknown names behave like prod.
+  factory AppConfig.forEnvironment(
+    String env, {
+    String? baseUrl,
+    int? timeoutMs,
+    String? userAgent,
+    String? accept,
+    String? acceptLanguage,
+    String? dbKey,
+  }) {
+    final dev = env == 'dev';
+    final timeout = Duration(milliseconds: timeoutMs ?? (dev ? 20000 : 10000));
+    final language = acceptLanguage ?? 'en';
+    return AppConfig(
+      environment: dev ? 'dev' : 'prod',
+      openFoodFactsBaseUrl: baseUrl ?? 'https://world.openfoodfacts.org',
+      connectTimeout: timeout,
+      receiveTimeout: timeout,
+      userAgent: userAgent ??
+          'SmartStoreLite-Android/1.0 (ichep-asu@eng.asu.edu.eg)',
+      defaultHeaders: {
+        'Accept': accept ?? 'application/json',
+        if (language.isNotEmpty) 'Accept-Language': language,
+      },
+      dbPassword: dbKey ?? 'SmartStoreLite_ASU_2026_Key',
+    );
+  }
+
+  /// Reads the `--dart-define` values, e.g.
+  /// `flutter run --dart-define=ENV=prod --dart-define=API_TIMEOUT_MS=8000`.
+  /// An empty (or 0) define means "not set", so the environment default
+  /// applies.
   factory AppConfig.fromEnvironment() {
     const env = String.fromEnvironment('ENV', defaultValue: 'dev');
-    const baseUrl = String.fromEnvironment(
-      'OFF_BASE_URL',
-      defaultValue: 'https://world.openfoodfacts.org',
-    );
-    const timeoutMs = int.fromEnvironment('API_TIMEOUT_MS', defaultValue: 10000);
-    const userAgent = String.fromEnvironment(
-      'OFF_USER_AGENT',
-      defaultValue: 'SmartStoreLite-Android/1.0 (ichep-asu@eng.asu.edu.eg)',
-    );
-    const accept = String.fromEnvironment(
-      'API_ACCEPT',
-      defaultValue: 'application/json',
-    );
+    const baseUrl = String.fromEnvironment('OFF_BASE_URL');
+    const timeoutMs = int.fromEnvironment('API_TIMEOUT_MS');
+    const userAgent = String.fromEnvironment('OFF_USER_AGENT');
+    const accept = String.fromEnvironment('API_ACCEPT');
     const acceptLanguage = String.fromEnvironment(
       'API_ACCEPT_LANGUAGE',
       defaultValue: 'en',
     );
-    const dbKey = String.fromEnvironment(
-      'DB_ENCRYPTION_KEY',
-      defaultValue: 'SmartStoreLite_ASU_2026_Key',
-    );
+    const dbKey = String.fromEnvironment('DB_ENCRYPTION_KEY');
 
-    return AppConfig(
-      environment: env,
-      openFoodFactsBaseUrl: baseUrl,
-      connectTimeout: const Duration(milliseconds: timeoutMs),
-      receiveTimeout: const Duration(milliseconds: timeoutMs),
-      userAgent: userAgent,
-      defaultHeaders: {
-        'Accept': accept,
-        if (acceptLanguage.isNotEmpty) 'Accept-Language': acceptLanguage,
-      },
-      dbPassword: dbKey,
+    return AppConfig.forEnvironment(
+      env,
+      baseUrl: baseUrl.isEmpty ? null : baseUrl,
+      timeoutMs: timeoutMs <= 0 ? null : timeoutMs,
+      userAgent: userAgent.isEmpty ? null : userAgent,
+      accept: accept.isEmpty ? null : accept,
+      acceptLanguage: acceptLanguage,
+      dbKey: dbKey.isEmpty ? null : dbKey,
     );
   }
 }

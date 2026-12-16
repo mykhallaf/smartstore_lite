@@ -1,4 +1,5 @@
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -52,6 +53,11 @@ Future<void> main() async {
       FirestoreSyncGateway(),
       notifications: notificationService,
       currentUserProvider: () => authViewModel.currentUser,
+      // Start the Firestore listeners only once a Firebase user exists, and
+      // start them again after every sign-in.
+      signedInChanges: FirebaseAuth.instance
+          .authStateChanges()
+          .map((user) => user != null),
     )..start();
   }
 
