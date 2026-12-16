@@ -1,0 +1,22 @@
+name: Flutter checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          # The version recorded in .metadata, which the team builds with.
+          flutter-version: 3.47.6
+          cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      # Infos (style hints) are listed but only warnings and errors fail.
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test --reporter expanded
